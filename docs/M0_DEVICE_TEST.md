@@ -12,7 +12,14 @@
 ## التحضير خارج الدقائق التسعين
 
 1. افتح [تشغيل CI رقم 7](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/50253663759)، ثم من قسم Artifacts نزّل `Covenant-android` و`Covenant-windows`. فك ضغط كل artifact للحصول على `Covenant-android.apk` و`Covenant-windows.zip`.
-2. أبق التطبيقين التجريبيين بمعرّف M0 الحالي. سجّل رقم تشغيل CI وبصمتي SHA-256 للملفين قبل التثبيت/التشغيل.
+2. فك ضغط كل artifact على الحاسوب. أبق التطبيقين التجريبيين بمعرّف M0 الحالي. من PowerShell على الحاسوب، شغّل الأمرين التاليين من المجلد الذي يحتوي الملفين، وسجّل قيمة `Hash` لكل ملف؛ هذه الخطوة خارج زمن الاختبار ولا تستخدم الهاتف:
+
+   ~~~powershell
+   Get-FileHash .\Covenant-android.apk -Algorithm SHA256
+   Get-FileHash .\Covenant-windows.zip -Algorithm SHA256
+   ~~~
+
+   سجّل أيضًا رقم تشغيل CI قبل التثبيت/التشغيل.
 3. اشحن الهاتف ووصل الهاتف والحاسوب إلى الشبكة المنزلية نفسها. لا توصل الهاتف بالحاسوب عبر ADB.
 
 ## الخطوات — 90 دقيقة بالترتيب
