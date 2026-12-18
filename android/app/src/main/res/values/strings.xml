@@ -1,0 +1,3 @@
+<resources>
+    <string name="device_admin_description">M0 test permission used only to verify whole-device locking.</string>
+</resources>

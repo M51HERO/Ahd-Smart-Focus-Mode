@@ -1,0 +1,25 @@
+# سجل القرارات
+
+يُسجّل كل قرار معتمد وتاريخه. تاريخ هذا السجل بتوقيت Asia/Damascus. تعديلات القرارات اللاحقة تُقدّم كفرق صغير مصحوب ببيان صريح بأن لا شيء آخر تغيّر.
+
+| التاريخ | القرار المثبت | النطاق أو موضع التنفيذ |
+|---|---|---|
+| 2026-12-18 | الاسم العربي «العهد»، والاسم الإنجليزي **The Covenant** ترجمة لا تعريبًا؛ لا عنوان فرعي في الاسم، وSmart Focus Mode وصف في شاشة «حول» والمستودع. تثبت قيم الهوية أدناه ولا تُغيّر لاحقًا. | هوية المنتج؛ PROJECT_MAP.md |
+| 2026-12-18 | Android `applicationId` وnamespace النهائيان `io.github.m51hero.covenant`. يبدآن مع M1، وتبقى معرّفات تطبيقي M0 الحالية كما هي. | Android؛ PROJECT_MAP.md |
+| 2026-12-18 | مساحة أسماء Windows النهائية `Covenant`، واسم التنفيذ `Covenant.exe`، وعنوان النافذة وtray يتبعان لغة التطبيق («العهد» أو “The Covenant”). | Windows؛ PROJECT_MAP.md |
+| 2026-12-18 | اسما الحزمتين النهائيتين `Covenant-android.apk` و`Covenant-windows.zip`. | مخرجات CI/التوزيع؛ PROJECT_MAP.md |
+| 2026-12-18 | اسم المستودع الحالي يبقى كما هو. | GitHub repository |
+| 2026-12-18 | M0 ينشئ تطبيقَي فحص وworkflow أدنى للبناء والتسليم؛ مدة 90 دقيقة هي للاختبار على هاتف المستخدم وحاسوبه فقط، ولا تشمل إعداد البناء أو تنزيل الحزم. لا تبدأ M1 حتى يرسل المستخدم نتائج اختبار M0. | بوابة M0/M1؛ PROJECT_MAP.md وM0_DEVICE_TEST.md |
+| 2026-12-18 | يستخدم تطبيق Windows الاختباري مؤقتًا مستمع TCP/HTTP تشخيصيًا على المنفذ M0-only `55381`، مربوطًا بعنوان IPv4 خاص مكتشف فقط، ولا يعمل إلا عند بدء المستخدم له. يعيد محتوى ثابتًا `M0-OK`. يتحقق المستخدم من قاعدة واردة Private + LocalSubnet ومن وصول المتصفح على الهاتف، ثم يحذف القاعدة. هذا المنفذ والمستمع ليسا منفذ المنتج ولا بروتوكول M4. | أداة M0 اليدوية؛ PROJECT_MAP.md وM0_DEVICE_TEST.md |
+| 2026-12-18 | إعادة الاقتران لا تمسح بيان اليوم المجمّد ولا تخفف الحماية؛ يثبت التنسيق الكامل للرسائل قبل M4. | `protocol/PROTOCOL_V1.md` قبل M4 |
+
+## مصادر المكدس ذات الصلة
+
+روابط المصادر الرسمية محفوظة كاملة في جدول [TECH_STACK] في PROJECT_MAP.md. المصادر المتعلقة بإصدارات اللغة والبناء وKSP:
+
+- Kotlin 2.4.21: https://github.com/JetBrains/kotlin/releases/tag/v2.4.21 — روجع 2026-12-18.
+- إرشاد KSP: https://kotlinlang.org/docs/ksp-overview.html — روجع 2026-12-17.
+- إعداد Gradle/Kotlin: https://kotlinlang.org/docs/gradle-configure-project.html — روجع 2026-12-17.
+- إصدار AGP: https://developer.android.com/build/releases/gradle-plugin — روجع 2026-12-17.
+- Gradle 9.7.0: https://docs.gradle.org/9.7.0/release-notes.html — روجع 2026-12-17.
+- إعداد Java في GitHub Actions: https://github.com/actions/setup-java — روجع 2026-12-17.

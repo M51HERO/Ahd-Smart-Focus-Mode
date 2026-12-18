@@ -29,6 +29,16 @@ jobs:
           gradle-version: '9.7.0'
       - name: Build Android test app
         run: gradle --no-daemon -p android :app:assembleDebug
+      - name: Prepare Android artifact
+        run: |
+          mkdir -p artifacts
+          cp android/app/build/outputs/apk/debug/app-debug.apk artifacts/Covenant-android.apk
+      - name: Upload Android artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: Covenant-android
+          path: artifacts/Covenant-android.apk
+          if-no-files-found: error
 
   windows:
     name: Windows test app
@@ -39,5 +49,14 @@ jobs:
         uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
-      - name: Build Windows test app
-        run: dotnet build windows/SmartFocus.Test.csproj --configuration Release
+      - name: Publish Windows test app
+        run: dotnet publish windows/SmartFocus.Test.csproj --configuration Release --runtime win-x64 --self-contained true --output artifacts/Covenant-windows
+      - name: Package Windows artifact
+        shell: pwsh
+        run: Compress-Archive -Path artifacts/Covenant-windows/* -DestinationPath artifacts/Covenant-windows.zip -Force
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: Covenant-windows
+          path: artifacts/Covenant-windows.zip
+          if-no-files-found: error
