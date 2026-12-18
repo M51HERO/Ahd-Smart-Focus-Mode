@@ -8,7 +8,7 @@ plugins {
 
 android {
     namespace = "com.example.smartfocus.test"
-    compileSdk = 37
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.example.smartfocus.test"
