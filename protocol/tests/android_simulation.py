@@ -18,8 +18,9 @@ def run_simulation() -> dict[str, object]:
     pair_id = bytes.fromhex("00112233445566778899aabbccddeeff")
     manifest = {
         "dayId": "2026-12-19",
-        "tasks": [{"id": "focus", "state": "locked"}],
-        "policy": {"exemptions": []},
+        "zoneId": "Asia/Damascus",
+        "tasks": [{"id": "focus", "parentId": None, "required": True, "ordinal": 0}],
+        "policy": {"protection": "frozen"},
     }
     zone_id = "Asia/Damascus"
     digest = manifest_hash(manifest)
@@ -27,31 +28,21 @@ def run_simulation() -> dict[str, object]:
 
     poll_nonce = bytes.fromhex("102030405060708090a0b0c0d0e0f000")
     poll_body, poll_mac = build_message(
-        secret=secret,
-        message_type="poll_request",
-        direction="phone_to_pc",
-        pair_id=pair_id,
-        sequence=1,
-        nonce=poll_nonce,
-        payload={"dayId": manifest["dayId"], "zoneId": zone_id, "manifestHash": digest, "requestedTaskIds": ["focus"]},
+        secret=secret, message_type="poll_request", direction="phone_to_pc", pair_id=pair_id,
+        sequence=1, nonce=poll_nonce,
+        payload={"dayId": manifest["dayId"], "zoneId": zone_id, "manifestHash": None, "requestedTaskIds": []},
     )
     poll = parse_and_verify(secret=secret, body=poll_body, signature_value=poll_mac)
     ledger.accept(pair_id=pair_id, direction=poll["direction"], nonce=poll_nonce, sequence=poll["sequence"], now=1_000)
 
     response_nonce = bytes.fromhex("2030405060708090a0b0c0d0e0f00010")
     response_body, response_mac = build_message(
-        secret=secret,
-        message_type="poll_response",
-        direction="pc_to_phone",
-        pair_id=pair_id,
-        sequence=1,
-        nonce=response_nonce,
+        secret=secret, message_type="poll_response", direction="pc_to_phone", pair_id=pair_id,
+        sequence=1, nonce=response_nonce,
         payload={
-            "pcTimeUtc": "2026-12-19T01:02:03Z",
-            "zoneId": zone_id,
+            "pcTimeUtc": "2026-12-19T01:02:03Z", "zoneId": zone_id,
             "dayId": day_id(datetime(2026, 12, 19, 1, 2, 3, tzinfo=timezone.utc), zone_id),
-            "manifestHash": digest,
-            "tasks": [{"id": "focus", "state": "locked"}],
+            "manifestHash": digest, "manifest": manifest, "tasks": [{"id": "focus", "state": "locked"}],
         },
     )
     response = parse_and_verify(secret=secret, body=response_body, signature_value=response_mac)
@@ -59,12 +50,8 @@ def run_simulation() -> dict[str, object]:
 
     ack_nonce = bytes.fromhex("30405060708090a0b0c0d0e0f0001020")
     ack_body, ack_mac = build_message(
-        secret=secret,
-        message_type="ack",
-        direction="phone_to_pc",
-        pair_id=pair_id,
-        sequence=2,
-        nonce=ack_nonce,
+        secret=secret, message_type="ack", direction="phone_to_pc", pair_id=pair_id,
+        sequence=2, nonce=ack_nonce,
         payload={"manifestHash": digest, "ackSequence": response["sequence"]},
     )
     ack = parse_and_verify(secret=secret, body=ack_body, signature_value=ack_mac)

@@ -17,6 +17,7 @@
 
 | 2026-12-19 | نجح بناء Android وWindows ومرجع Python على `286413e` في CI رقم 20. لا يعد ذلك إثبات تشغيل التطبيقين أو اكتمال M1–M4. | [دليل البناء](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/50518886501)؛ docs/M1_VERIFICATION.md |
 | 2026-12-19 | يستخدم AGP دعم Kotlin المدمج، وتحاذي إضافة Compose compiler 2.4.21 إصدار KGP. يتطلب المكدس compileSdk 37.1 بصيغة minorApiLevel؛ يبقى targetSdk 36 وminSdk 29. | [Kotlin المدمج](https://developer.android.com/build/migrate-to-built-in-kotlin#kotlin-version)؛ android/ |
+| 2026-12-19 | فُصل `FrozenManifest` الثابت عن حالات `TaskStatus` المتغيرة. يبدأ bootstrap بـ`manifestHash: null`، ويعيد غياب الخطة `manifest: null` بلا بيان فارغ أو إعفاء؛ إعادة الاقتران تحفظ البيان والحماية. | `protocol/PROTOCOL_V1.md` ومرجع Python والاختبارات |
 | 2026-12-19 | بوابة تشغيل M1: اختبارات تطبيق Android مثبت فعليًا على محاكي API 29 و36، وتشغيل نافذة WPF المنشورة بالعربية والإنجليزية. يرفض CI التقارير المفقودة والاختبارات المتخطاة أو الناقصة والفاشلة. لا يبدأ M2/M3 قبل نجاح هذه البوابة. | .github/workflows/m0-build.yml؛ اختبارات التطبيقين |
 | 2026-12-19 | محاكاة Python دليل على المرجع فقط. اختبار M0 اليدوي اختياري لبدء M1؛ متطلبات القبول الميداني النهائي لا تزال معلقة ولا ينسب نجاحها إلى المحاكي. | PROJECT_MAP.md؛ docs/M1_VERIFICATION.md |
 

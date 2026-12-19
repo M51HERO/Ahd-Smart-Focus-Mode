@@ -14,6 +14,7 @@ from reference import (  # noqa: E402
     parse_and_verify,
     response_day_matches,
     signature,
+    validate_frozen_manifest,
 )
 
 
@@ -22,12 +23,45 @@ class ProtocolV1Tests(unittest.TestCase):
         self.secret = bytes(range(32))
         self.pair_id = bytes.fromhex("00112233445566778899aabbccddeeff")
         self.nonce = bytes.fromhex("102030405060708090a0b0c0d0e0f000")
+        self.manifest = {
+            "dayId": "2026-12-19",
+            "zoneId": "Asia/Damascus",
+            "tasks": [
+                {"id": "focus", "parentId": None, "required": True, "ordinal": 0},
+                {"id": "reading", "parentId": None, "required": False, "ordinal": 1},
+            ],
+            "policy": {"protection": "frozen"},
+        }
 
     def test_canonical_manifest_hash_is_order_independent(self) -> None:
-        first = {"dayId": "2026-12-19", "tasks": [{"id": "focus", "state": "locked"}]}
-        reordered = {"tasks": [{"state": "locked", "id": "focus"}], "dayId": "2026-12-19"}
-        self.assertEqual(manifest_hash(first), manifest_hash(reordered))
-        self.assertEqual(canonical_json_bytes(first), b'{"dayId":"2026-12-19","tasks":[{"id":"focus","state":"locked"}]}')
+        reordered = {
+            "policy": {"protection": "frozen"},
+            "tasks": [
+                {"ordinal": 0, "required": True, "parentId": None, "id": "focus"},
+                {"ordinal": 1, "required": False, "parentId": None, "id": "reading"},
+            ],
+            "zoneId": "Asia/Damascus",
+            "dayId": "2026-12-19",
+        }
+        self.assertEqual(manifest_hash(self.manifest), manifest_hash(reordered))
+        self.assertEqual(
+            canonical_json_bytes(self.manifest),
+            b'{"dayId":"2026-12-19","policy":{"protection":"frozen"},"tasks":[{"id":"focus","ordinal":0,"parentId":null,"required":true},{"id":"reading","ordinal":1,"parentId":null,"required":false}],"zoneId":"Asia/Damascus"}',
+        )
+
+    def test_mutable_task_status_is_outside_manifest_hash(self) -> None:
+        digest = manifest_hash(self.manifest)
+        response_status = [{"id": "focus", "state": "completed"}]
+        self.assertEqual(digest, manifest_hash(self.manifest))
+        self.assertNotIn("state", self.manifest["tasks"][0])
+        with self.assertRaisesRegex(ValueError, "mutable"):
+            manifest_hash({**self.manifest, "tasks": [{**self.manifest["tasks"][0], "state": response_status[0]["state"]}]})
+
+    def test_invalid_empty_or_zero_required_manifest_is_rejected(self) -> None:
+        for tasks in ([], [{"id": "optional", "parentId": None, "required": False, "ordinal": 0}]):
+            invalid = {**self.manifest, "tasks": tasks}
+            with self.assertRaises(ValueError):
+                validate_frozen_manifest(invalid)
 
     def test_day_id_uses_selected_iana_timezone(self) -> None:
         instant = datetime(2026, 12, 19, 0, 30, tzinfo=timezone.utc)
@@ -42,12 +76,10 @@ class ProtocolV1Tests(unittest.TestCase):
             pair_id=self.pair_id,
             sequence=1,
             nonce=self.nonce,
-            payload={"dayId": "2026-12-19", "zoneId": "Asia/Damascus", "manifestHash": "abc", "requestedTaskIds": ["focus"]},
+            payload={"dayId": "2026-12-19", "zoneId": "Asia/Damascus", "manifestHash": None, "requestedTaskIds": []},
         )
         parsed = parse_and_verify(secret=self.secret, body=body, signature_value=mac)
         self.assertEqual(parsed["sequence"], 1)
-
-        # Re-serializing with a trailing byte changes the signed bytes and is rejected.
         with self.assertRaisesRegex(ValueError, "canonical JSON|signature mismatch"):
             parse_and_verify(secret=self.secret, body=body + b" ", signature_value=mac)
         with self.assertRaises(ValueError):
@@ -60,39 +92,56 @@ class ProtocolV1Tests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "valid UTF-8 JSON"):
             parse_and_verify(secret=self.secret, body=duplicate, signature_value="bad")
 
-    def test_response_and_ack_bind_manifest(self) -> None:
-        manifest = {"dayId": "2026-12-19", "tasks": [{"id": "focus", "state": "locked"}]}
-        digest = manifest_hash(manifest)
+    def test_bootstrap_delivers_manifest_before_phone_knows_hash(self) -> None:
+        request_body, request_mac = build_message(
+            secret=self.secret, message_type="poll_request", direction="phone_to_pc", pair_id=self.pair_id,
+            sequence=1, nonce=self.nonce,
+            payload={"dayId": "2026-12-19", "zoneId": "Asia/Damascus", "manifestHash": None, "requestedTaskIds": []},
+        )
+        request = parse_and_verify(secret=self.secret, body=request_body, signature_value=request_mac)
+        self.assertIsNone(request["payload"]["manifestHash"])
+        digest = manifest_hash(self.manifest)
         response_body, response_mac = build_message(
-            secret=self.secret,
-            message_type="poll_response",
-            direction="pc_to_phone",
-            pair_id=self.pair_id,
-            sequence=7,
-            nonce=bytes.fromhex("2030405060708090a0b0c0d0e0f00010"),
-            payload={
-                "pcTimeUtc": "2026-12-19T12:00:00Z",
-                "zoneId": "Asia/Damascus",
-                "dayId": "2026-12-19",
-                "manifestHash": digest,
-                "tasks": [{"id": "focus", "state": "locked"}],
-            },
+            secret=self.secret, message_type="poll_response", direction="pc_to_phone", pair_id=self.pair_id,
+            sequence=1, nonce=bytes.fromhex("2030405060708090a0b0c0d0e0f00010"),
+            payload={"pcTimeUtc": "2026-12-19T12:00:00Z", "zoneId": "Asia/Damascus", "dayId": "2026-12-19",
+                     "manifestHash": digest, "manifest": self.manifest, "tasks": [{"id": "focus", "state": "locked"}]},
+        )
+        response = parse_and_verify(secret=self.secret, body=response_body, signature_value=response_mac)
+        self.assertEqual(manifest_hash(response["payload"]["manifest"]), digest)
+        ack_body, ack_mac = build_message(
+            secret=self.secret, message_type="ack", direction="phone_to_pc", pair_id=self.pair_id,
+            sequence=2, nonce=bytes.fromhex("30405060708090a0b0c0d0e0f0001020"),
+            payload={"manifestHash": digest, "ackSequence": response["sequence"]},
+        )
+        ack = parse_and_verify(secret=self.secret, body=ack_body, signature_value=ack_mac)
+        self.assertEqual(ack["payload"]["ackSequence"], 1)
+
+    def test_no_plan_response_cannot_become_empty_manifest_or_exemption(self) -> None:
+        response_body, response_mac = build_message(
+            secret=self.secret, message_type="poll_response", direction="pc_to_phone", pair_id=self.pair_id,
+            sequence=1, nonce=self.nonce,
+            payload={"pcTimeUtc": "2026-12-19T12:00:00Z", "zoneId": "Asia/Damascus", "dayId": "2026-12-19",
+                     "manifestHash": None, "manifest": None, "tasks": []},
+        )
+        response = parse_and_verify(secret=self.secret, body=response_body, signature_value=response_mac)
+        self.assertIsNone(response["payload"]["manifest"])
+        self.assertIsNone(response["payload"]["manifestHash"])
+        self.assertEqual(response["payload"]["tasks"], [])
+        with self.assertRaises(ValueError):
+            manifest_hash({**self.manifest, "tasks": []})
+
+    def test_response_and_ack_bind_manifest(self) -> None:
+        digest = manifest_hash(self.manifest)
+        response_body, response_mac = build_message(
+            secret=self.secret, message_type="poll_response", direction="pc_to_phone", pair_id=self.pair_id,
+            sequence=7, nonce=bytes.fromhex("2030405060708090a0b0c0d0e0f00010"),
+            payload={"pcTimeUtc": "2026-12-19T12:00:00Z", "zoneId": "Asia/Damascus", "dayId": "2026-12-19",
+                     "manifestHash": digest, "manifest": None, "tasks": [{"id": "focus", "state": "completed"}]},
         )
         response = parse_and_verify(secret=self.secret, body=response_body, signature_value=response_mac)
         self.assertTrue(response_day_matches(response=response, expected_manifest_hash=digest, expected_day_id="2026-12-19"))
         self.assertFalse(response_day_matches(response=response, expected_manifest_hash="wrong", expected_day_id="2026-12-19"))
-
-        ack_body, ack_mac = build_message(
-            secret=self.secret,
-            message_type="ack",
-            direction="phone_to_pc",
-            pair_id=self.pair_id,
-            sequence=2,
-            nonce=bytes.fromhex("30405060708090a0b0c0d0e0f0001020"),
-            payload={"manifestHash": digest, "ackSequence": response["sequence"]},
-        )
-        ack = parse_and_verify(secret=self.secret, body=ack_body, signature_value=ack_mac)
-        self.assertEqual(ack["payload"]["ackSequence"], 7)
 
     def test_replay_ledger_persists_nonce_and_sequence_rules(self) -> None:
         ledger = ReplayLedger(nonce_ttl_seconds=10, max_nonces=2)
@@ -101,17 +150,14 @@ class ProtocolV1Tests(unittest.TestCase):
             ledger.accept(pair_id=self.pair_id, direction="phone_to_pc", nonce=self.nonce, sequence=2, now=101)
         with self.assertRaisesRegex(ValueError, "old sequence"):
             ledger.accept(pair_id=self.pair_id, direction="phone_to_pc", nonce=b"x" * 16, sequence=1, now=101)
-        # Direction has an independent sequence space, so the first PC response is valid.
         ledger.accept(pair_id=self.pair_id, direction="pc_to_phone", nonce=b"y" * 16, sequence=1, now=101)
-        # Entries older than the retention window are purged before capacity is checked.
         ledger.accept(pair_id=self.pair_id, direction="phone_to_pc", nonce=b"z" * 16, sequence=2, now=111)
 
     def test_repair_uses_new_pair_generation_without_changing_manifest(self) -> None:
-        manifest = {"dayId": "2026-12-19", "tasks": [{"id": "focus", "state": "exempt"}]}
         old_pair_id = self.pair_id
         new_pair_id = bytes.fromhex("ffeeddccbbaa99887766554433221100")
         self.assertNotEqual(old_pair_id, new_pair_id)
-        self.assertEqual(manifest_hash(manifest), manifest_hash(dict(manifest)))
+        self.assertEqual(manifest_hash(self.manifest), manifest_hash(dict(self.manifest)))
 
 
 if __name__ == "__main__":

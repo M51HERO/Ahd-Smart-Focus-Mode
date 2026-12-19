@@ -79,9 +79,54 @@ def day_id(pc_time_utc: datetime, zone_id: str) -> str:
     return pc_time_utc.astimezone(zone).date().isoformat()
 
 
-def manifest_hash(manifest: Mapping[str, Any]) -> str:
-    """Hash the exact canonical manifest bytes and return unpadded base64url."""
+def validate_frozen_manifest(manifest: Mapping[str, Any]) -> None:
+    """Validate the immutable day snapshot before hashing or applying it."""
+    if not isinstance(manifest, dict) or set(manifest) != {"dayId", "zoneId", "tasks", "policy"}:
+        raise ValueError("manifest must contain only dayId, zoneId, tasks, and policy")
+    if not isinstance(manifest["dayId"], str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", manifest["dayId"]):
+        raise ValueError("manifest dayId is invalid")
+    if not isinstance(manifest["zoneId"], str):
+        raise ValueError("manifest zoneId is invalid")
+    try:
+        ZoneInfo(manifest["zoneId"])
+    except Exception as exc:
+        raise ValueError("manifest zoneId must be a valid IANA timezone") from exc
+    if not isinstance(manifest["policy"], dict):
+        raise ValueError("manifest policy must be an object")
+    tasks = manifest["tasks"]
+    if not isinstance(tasks, list) or not tasks:
+        raise ValueError("manifest must contain at least one task")
+    required_count = 0
+    ids: set[str] = set()
+    ordinals: set[int] = set()
+    for task in tasks:
+        if not isinstance(task, dict) or set(task) != {"id", "parentId", "required", "ordinal"}:
+            raise ValueError("manifest task contains mutable or unknown fields")
+        task_id = task["id"]
+        parent_id = task["parentId"]
+        ordinal = task["ordinal"]
+        if not isinstance(task_id, str) or not task_id or task_id in ids:
+            raise ValueError("manifest task ids must be unique non-empty strings")
+        if parent_id is not None and (not isinstance(parent_id, str) or not parent_id):
+            raise ValueError("manifest parentId must be a string or null")
+        if not isinstance(task["required"], bool):
+            raise ValueError("manifest required must be boolean")
+        if task["required"]:
+            required_count += 1
+        if not isinstance(ordinal, int) or isinstance(ordinal, bool) or ordinal < 0 or ordinal in ordinals:
+            raise ValueError("manifest ordinals must be unique non-negative integers")
+        ids.add(task_id)
+        ordinals.add(ordinal)
+    if not 1 <= required_count <= 5:
+        raise ValueError("manifest must contain between one and five required tasks")
+    for task in tasks:
+        if task["parentId"] is not None and task["parentId"] not in ids:
+            raise ValueError("manifest parentId must reference a task")
 
+
+def manifest_hash(manifest: Mapping[str, Any]) -> str:
+    """Hash the exact canonical immutable manifest bytes."""
+    validate_frozen_manifest(manifest)
     return b64u_encode(hashlib.sha256(canonical_json_bytes(manifest)).digest())
 
 
@@ -228,6 +273,7 @@ __all__ = [
     "canonical_json_bytes",
     "day_id",
     "manifest_hash",
+    "validate_frozen_manifest",
     "parse_and_verify",
     "response_day_matches",
     "signature",
