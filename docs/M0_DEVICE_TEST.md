@@ -1,6 +1,6 @@
 # اختبار M0 اليدوي — 90 دقيقة
 
-**الحالة:** نجح CI في التشغيل رقم 7 ورفع artifactَي Android وWindows؛ الاختبار اليدوي لم يُجرَ بعد. افتح [تشغيل CI رقم 7](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/50253663759) ونزّل artifactَي `Covenant-android` و`Covenant-windows`. لا تبدأ M1 قبل إرسال تقرير M0 واجتياز بوابته.
+**الحالة:** نجح CI في التشغيل رقم 11 ورفع artifactَي Android وWindows؛ الاختبار اليدوي لم يُجرَ بعد. افتح [تشغيل CI رقم 11](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/50492874291) ونزّل artifactَي `Covenant-android` و`Covenant-windows`. لا تبدأ M1 قبل إرسال تقرير M0 واجتياز بوابته.
 **المدة:** 90 دقيقة على هاتف المستخدم وحاسوبه فقط. يبدأ الوقت عند بدء الخطوة 1؛ إعداد/تنزيل البناءين خارج هذه المدة. لا تستخدم ADB ولا أوامر على الهاتف.
 
 ## معيار النجاح
@@ -11,7 +11,7 @@
 
 ## التحضير خارج الدقائق التسعين
 
-1. افتح [تشغيل CI رقم 7](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/50253663759)، ثم من قسم Artifacts نزّل `Covenant-android` و`Covenant-windows`. فك ضغط كل artifact للحصول على `Covenant-android.apk` و`Covenant-windows.zip`.
+1. افتح [تشغيل CI رقم 11](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/50492874291)، ثم من قسم Artifacts نزّل `Covenant-android` و`Covenant-windows`. فك ضغط كل artifact للحصول على `Covenant-android.apk` و`Covenant-windows.zip`.
 2. فك ضغط كل artifact على الحاسوب. أبق التطبيقين التجريبيين بمعرّف M0 الحالي. من PowerShell على الحاسوب، شغّل الأمرين التاليين من المجلد الذي يحتوي الملفين، وسجّل قيمة `Hash` لكل ملف؛ هذه الخطوة خارج زمن الاختبار ولا تستخدم الهاتف:
 
    ~~~powershell
