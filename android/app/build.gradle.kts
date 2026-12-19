@@ -7,7 +7,7 @@ plugins {
 
 android {
     namespace = "io.github.m51hero.covenant"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "io.github.m51hero.covenant"
