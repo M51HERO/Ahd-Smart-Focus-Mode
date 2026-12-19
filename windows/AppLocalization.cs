@@ -88,7 +88,7 @@ internal static class AppLocalization
 
     internal static void ApplyTo(FrameworkElement element)
     {
-        element.FlowDirection = IsRightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+        element.FlowDirection = IsRightToLeft ? System.Windows.FlowDirection.RightToLeft : System.Windows.FlowDirection.LeftToRight;
     }
 
     private static string Get(string key) => _strings.TryGetValue(key, out var value) ? value : key;

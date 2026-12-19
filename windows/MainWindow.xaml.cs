@@ -45,7 +45,7 @@ public partial class MainWindow : Window
     private void SetStatus(string status)
     {
         StatusText.Text = status;
-        if (Application.Current is App app)
+        if (System.Windows.Application.Current is App app)
         {
             app.UpdateTrayStatus(status);
         }
