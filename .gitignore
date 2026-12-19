@@ -14,3 +14,5 @@ local.properties
 *.key
 *.cer
 .DS_Store
+artifacts/
+__pycache__/
