@@ -1,0 +1,176 @@
+package io.github.m51hero.covenant
+
+import android.Manifest
+import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.util.Log
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import java.text.DateFormat
+import java.util.Date
+import java.util.concurrent.TimeUnit
+
+class MainActivity : ComponentActivity() {
+    private val prefs by lazy { getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE) }
+    private val admin by lazy { ComponentName(this, CovenantDeviceAdminReceiver::class.java) }
+    private var state by mutableStateOf(readState())
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        scheduleMonitor()
+        setContent { CovenantTheme { CovenantScreen(state, ::enableAdmin, ::lockNow, ::startGuardian, ::stopGuardian, ::refresh) } }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        HeartbeatMonitorWorker.checkForStaleHeartbeat(this)
+        refresh()
+    }
+
+    private fun enableAdmin() {
+        startActivity(Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
+            putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, admin)
+            putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION, getString(R.string.device_admin_description))
+        })
+    }
+
+    private fun lockNow() {
+        val manager = getSystemService(DevicePolicyManager::class.java)
+        if (!manager.isAdminActive(admin)) { record("lock_denied_admin_inactive"); refresh(); return }
+        try { manager.lockNow(); record("lock_now_requested") } catch (error: SecurityException) {
+            Log.e(TAG, "lockNow failed", error)
+            record("lock_failed:" + error.javaClass.simpleName)
+        }
+        refresh()
+    }
+
+    private fun startGuardian() {
+        val missing = if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            arrayOf(Manifest.permission.POST_NOTIFICATIONS)
+        } else emptyArray()
+        if (missing.isNotEmpty()) { requestPermissions(missing, REQUEST_PERMISSIONS); return }
+        prefs.edit().putBoolean(KEY_MONITOR_ENABLED, true).apply()
+        ContextCompat.startForegroundService(this, Intent(this, HeartbeatService::class.java))
+        record("service_start_requested")
+        refresh()
+    }
+
+    override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(code, permissions, results)
+        if (code == REQUEST_PERMISSIONS && results.all { it == PackageManager.PERMISSION_GRANTED }) startGuardian()
+    }
+
+    private fun stopGuardian() {
+        stopService(Intent(this, HeartbeatService::class.java))
+        prefs.edit().putBoolean(KEY_MONITOR_ENABLED, false).apply()
+        record("service_stop_requested")
+        refresh()
+    }
+
+    private fun scheduleMonitor() {
+        WorkManager.getInstance(this).enqueueUniquePeriodicWork(
+            MONITOR_WORK,
+            ExistingPeriodicWorkPolicy.KEEP,
+            PeriodicWorkRequestBuilder<HeartbeatMonitorWorker>(15, TimeUnit.MINUTES).build(),
+        )
+    }
+
+    private fun readState(): GuardianState {
+        val manager = getSystemService(DevicePolicyManager::class.java)
+        val heartbeat = prefs.getLong(KEY_HEARTBEAT, 0L)
+        val events = prefs.getString(KEY_EVENTS, "").orEmpty().lines().filter(String::isNotBlank).takeLast(MAX_EVENTS)
+        return GuardianState(manager.isAdminActive(admin), prefs.getBoolean(KEY_SERVICE_RUNNING, false), if (heartbeat == 0L) "لم تصل نبضة بعد" else DateFormat.getDateTimeInstance().format(Date(heartbeat)), events)
+    }
+
+    private fun refresh() { state = readState() }
+
+    private fun record(event: String) {
+        val line = DateFormat.getDateTimeInstance().format(Date()) + " " + event
+        val old = prefs.getString(KEY_EVENTS, "").orEmpty().lines().filter(String::isNotBlank)
+        prefs.edit().putString(KEY_EVENTS, (old + line).takeLast(MAX_EVENTS).joinToString("\n")).apply()
+        Log.i(TAG, event)
+    }
+
+    companion object {
+        const val STATE_PREFS = "covenant_state"
+        const val KEY_HEARTBEAT = "heartbeat_at"
+        const val KEY_SERVICE_RUNNING = "service_running"
+        const val KEY_EVENTS = "events"
+        const val KEY_STALE_NOTIFIED = "stale_notified_heartbeat"
+        const val KEY_MONITOR_ENABLED = "heartbeat_monitor_enabled"
+        const val STALE_AFTER_MS = 2 * 60 * 1000L
+        const val MONITOR_WORK = "covenant_heartbeat_monitor"
+        private const val REQUEST_PERMISSIONS = 1001
+        private const val MAX_EVENTS = 40
+        private const val TAG = "CovenantGuardian"
+    }
+}
+
+private data class GuardianState(val admin: Boolean, val running: Boolean, val heartbeat: String, val events: List<String>)
+
+@Composable
+private fun CovenantScreen(state: GuardianState, enableAdmin: () -> Unit, lockNow: () -> Unit, start: () -> Unit, stop: () -> Unit, refresh: () -> Unit) {
+    LazyColumn(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        item {
+            Text("العهد", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+            Text("The Covenant", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+            Text("Smart Focus Mode", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        item {
+            Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("حالة الحراسة", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text("Device Admin: " + if (state.admin) "مفعّل" else "يحتاج تفعيل")
+                Text("الخدمة: " + if (state.running) "تعمل" else "متوقفة")
+                Text("آخر نبضة: " + state.heartbeat)
+            } }
+        }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(enableAdmin, Modifier.fillMaxWidth()) { Text("تفعيل صلاحية قفل الجهاز") }
+                Button(start, Modifier.fillMaxWidth()) { Text("بدء الحراسة") }
+                OutlinedButton(stop, Modifier.fillMaxWidth()) { Text("إيقاف الحراسة") }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(lockNow, Modifier.weight(1f)) { Text("قفل الآن") }
+                    OutlinedButton(refresh, Modifier.weight(1f)) { Text("تحديث") }
+                }
+            }
+        }
+        item { Text("السجل الأخير", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+        items(state.events) { event -> Text(event, style = MaterialTheme.typography.bodySmall) }
+    }
+}
+
+@Composable
+private fun CovenantTheme(content: @Composable () -> Unit) {
+    MaterialTheme(colorScheme = androidx.compose.material3.lightColorScheme(primary = Color(0xFF1D5A4A), primaryContainer = Color(0xFFB9EBD9)), content = content)
+}

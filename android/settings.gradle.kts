@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "SmartFocusTest"
+rootProject.name = "Covenant"
 include(":app")

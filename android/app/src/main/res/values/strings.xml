@@ -1,3 +1,5 @@
 <resources>
-    <string name="device_admin_description">M0 test permission used only to verify whole-device locking.</string>
+    <string name="app_name">العهد</string>
+    <string name="app_name_english">The Covenant</string>
+    <string name="device_admin_description">صلاحية العهد لقفل الجهاز عند توقف الحراسة.</string>
 </resources>

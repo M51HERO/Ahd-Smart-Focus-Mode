@@ -3,6 +3,12 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>Covenant</AssemblyName>
+    <RootNamespace>Covenant</RootNamespace>
+    <ApplicationTitle>The Covenant</ApplicationTitle>
+    <Product>The Covenant</Product>
+    <Description>العهد / The Covenant — Smart Focus Mode</Description>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>

@@ -1,4 +1,4 @@
-package com.example.smartfocus.test
+package io.github.m51hero.covenant
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -34,7 +34,7 @@ class HeartbeatService : Service() {
         super.onCreate()
         createChannel()
         try {
-            val notification = buildNotification("خدمة M0 تعمل؛ النبضة تتجدد كل 30 ثانية")
+            val notification = buildNotification("خدمة العهد تعمل؛ النبضة تتجدد كل 30 ثانية")
             if (Build.VERSION.SDK_INT >= 34) startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
             else if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_NONE)
             else startForeground(NOTIFICATION_ID, notification)
@@ -55,7 +55,7 @@ class HeartbeatService : Service() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         record("service_onTaskRemoved")
-        notifyLifecycle("أزيلت مهمة التطبيق؛ افحص حالة الخدمة وسجل M0", ongoing = false)
+        notifyLifecycle("أزيلت مهمة التطبيق؛ افحص حالة الخدمة وسجل العهد", ongoing = false)
         super.onTaskRemoved(rootIntent)
     }
 
@@ -100,13 +100,13 @@ class HeartbeatService : Service() {
 
     private fun createChannel() {
         if (Build.VERSION.SDK_INT >= 26) getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, "M0 service", NotificationManager.IMPORTANCE_LOW)
+            NotificationChannel(CHANNEL_ID, "Covenant guardian service", NotificationManager.IMPORTANCE_LOW)
         )
     }
 
     private fun buildNotification(text: String, ongoing: Boolean = true): Notification {
         val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL_ID) else Notification.Builder(this)
-        return builder.setContentTitle("Smart Focus M0")
+        return builder.setContentTitle("The Covenant")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
             .setOngoing(ongoing)
@@ -114,8 +114,8 @@ class HeartbeatService : Service() {
     }
 
     companion object {
-        private const val TAG = "M0Heartbeat"
-        private const val CHANNEL_ID = "m0_service"
+        private const val TAG = "CovenantHeartbeat"
+        private const val CHANNEL_ID = "covenant_service"
         private const val NOTIFICATION_ID = 10
         private const val LIFECYCLE_NOTIFICATION_ID = 11
         private const val HEARTBEAT_MS = 30_000L

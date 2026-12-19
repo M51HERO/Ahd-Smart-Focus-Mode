@@ -5,7 +5,7 @@ using System.Net.Sockets;
 using System.Text;
 using System.Windows;
 
-namespace SmartFocus.Test;
+namespace Covenant;
 
 public partial class MainWindow : Window
 {
@@ -20,6 +20,35 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        ApplyLocalization();
+    }
+
+    private void ApplyLocalization()
+    {
+        Title = AppLocalization.WindowTitle;
+        AppLocalization.ApplyTo(this);
+        ProductNameText.Text = AppLocalization.ProductName;
+        DescriptionText.Text = AppLocalization.Description;
+        ReachabilityHeadingText.Text = AppLocalization.ReachabilityHeading;
+        ReachabilityDescriptionText.Text = AppLocalization.ReachabilityDescription;
+        RefreshButton.Content = AppLocalization.Refresh;
+        StartButton.Content = AppLocalization.StartListener;
+        StopButton.Content = AppLocalization.StopListener;
+        RecordHeadingText.Text = AppLocalization.RecordHeading;
+        RecordWindowsText.Text = $"• {AppLocalization.RecordWindows}";
+        RecordFirewallText.Text = $"• {AppLocalization.RecordFirewall}";
+        RecordHostText.Text = $"• {AppLocalization.RecordHost}";
+        RecordEventsText.Text = $"• {AppLocalization.RecordEvents}";
+        StatusText.Text = AppLocalization.ListenerStopped;
+    }
+
+    private void SetStatus(string status)
+    {
+        StatusText.Text = status;
+        if (Application.Current is App app)
+        {
+            app.UpdateTrayStatus(status);
+        }
     }
 
     private void Window_Loaded(object sender, RoutedEventArgs e)
@@ -31,7 +60,7 @@ public partial class MainWindow : Window
     {
         if (_listener is not null)
         {
-            StatusText.Text = "Stop the test listener before changing interfaces.";
+            SetStatus("Stop the test listener before changing interfaces.");
             return;
         }
 
@@ -46,15 +75,15 @@ public partial class MainWindow : Window
             InterfaceSelector.ItemsSource = options;
             InterfaceSelector.SelectedIndex = options.Count > 0 ? 0 : -1;
             StartButton.IsEnabled = options.Count > 0;
-            StatusText.Text = options.Count > 0
+            SetStatus(options.Count > 0
                 ? $"Found {options.Count} active Wi-Fi/Ethernet private IPv4 address(es). Start only while the selected Windows profile is Private."
-                : "No active Wi-Fi/Ethernet interface with a private IPv4 address was found. Connect to the intended LAN and refresh.";
+                : "No active Wi-Fi/Ethernet interface with a private IPv4 address was found. Connect to the intended LAN and refresh.");
         }
         catch (Exception ex)
         {
             InterfaceSelector.ItemsSource = null;
             StartButton.IsEnabled = false;
-            StatusText.Text = $"Could not read network interfaces: {ex.Message}";
+            SetStatus($"Could not read network interfaces: {ex.Message}");
         }
     }
 
@@ -133,18 +162,18 @@ public partial class MainWindow : Window
     {
         if (_listener is not null)
         {
-            StatusText.Text = "The diagnostic listener is already running.";
+            SetStatus("The diagnostic listener is already running.");
             return;
         }
 
         if (InterfaceSelector.SelectedItem is not LanInterfaceOption selected)
         {
-            StatusText.Text = "Select an active private LAN IPv4 interface first.";
+            SetStatus("Select an active private LAN IPv4 interface first.");
             return;
         }
 
         StartButton.IsEnabled = false;
-        StatusText.Text = $"Checking the Windows network profile for {selected.Address}…";
+        SetStatus($"Checking the Windows network profile for {selected.Address}…");
         try
         {
             selected = FindCurrentInterface(selected)
@@ -172,18 +201,18 @@ public partial class MainWindow : Window
             _listenerCancellation = cancellation;
             StopButton.IsEnabled = true;
             EndpointText.Text = $"Test endpoint: http://{selected.Address}:{DiagnosticPort}/";
-            StatusText.Text = "Listening on the selected private IPv4 address only. Add the Private + LocalSubnet firewall rule, then open the endpoint from the phone.";
+            SetStatus("Listening on the selected private IPv4 address only. Add the Private + LocalSubnet firewall rule, then open the endpoint from the phone.");
             _ = RunListenerAsync(listener, cancellation);
         }
         catch (SocketException ex)
         {
-            StatusText.Text = ex.SocketErrorCode == SocketError.AddressAlreadyInUse
+            SetStatus(ex.SocketErrorCode == SocketError.AddressAlreadyInUse
                 ? $"TCP port {DiagnosticPort} is already in use. Stop the other listener and try again."
-                : $"Could not bind TCP port {DiagnosticPort} to {selected.Address}: {ex.Message}";
+                : $"Could not bind TCP port {DiagnosticPort} to {selected.Address}: {ex.Message}");
         }
         catch (Exception ex)
         {
-            StatusText.Text = $"Listener was not started: {ex.Message}";
+            SetStatus($"Listener was not started: {ex.Message}");
         }
         finally
         {
@@ -217,7 +246,7 @@ public partial class MainWindow : Window
         StartButton.IsEnabled = InterfaceSelector.Items.Count > 0;
         StopButton.IsEnabled = false;
         EndpointText.Text = string.Empty;
-        StatusText.Text = status;
+        SetStatus(status);
     }
 
     private static LanInterfaceOption? FindCurrentInterface(LanInterfaceOption selected)
@@ -237,7 +266,7 @@ public partial class MainWindow : Window
                 using var client = await listener.AcceptTcpClientAsync(token);
                 using var stream = client.GetStream();
                 await stream.WriteAsync(ProbeResponse.AsMemory(), token);
-                StatusText.Text = "A LAN client reached the probe; the HTTP response body was M0-OK.";
+                SetStatus("A LAN client reached the probe; the HTTP response body was M0-OK.");
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -267,7 +296,7 @@ public partial class MainWindow : Window
                 StartButton.IsEnabled = InterfaceSelector.Items.Count > 0;
                 StopButton.IsEnabled = false;
                 EndpointText.Text = string.Empty;
-                StatusText.Text = failure ?? "Test listener stopped.";
+                SetStatus(failure ?? AppLocalization.ListenerStopped);
             }
 
             cancellation.Dispose();

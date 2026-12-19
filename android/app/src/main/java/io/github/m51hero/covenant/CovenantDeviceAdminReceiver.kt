@@ -1,11 +1,11 @@
-package com.example.smartfocus.test
+package io.github.m51hero.covenant
 
 import android.app.admin.DeviceAdminReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
 
-class M0DeviceAdminReceiver : DeviceAdminReceiver() {
+class CovenantDeviceAdminReceiver : DeviceAdminReceiver() {
     override fun onEnabled(context: Context, intent: Intent) = record(context, "device_admin_enabled")
     override fun onDisabled(context: Context, intent: Intent) = record(context, "device_admin_disabled")
 
@@ -18,7 +18,7 @@ class M0DeviceAdminReceiver : DeviceAdminReceiver() {
     }
 
     companion object {
-        private const val TAG = "M0DeviceAdmin"
+        private const val TAG = "CovenantDeviceAdmin"
         private const val MAX_EVENTS = 40
     }
 }

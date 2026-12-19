@@ -1,4 +1,4 @@
-package com.example.smartfocus.test
+package io.github.m51hero.covenant
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -25,10 +25,10 @@ class HeartbeatMonitorWorker(context: Context, parameters: WorkerParameters) : C
     }
 
     companion object {
-        private const val CHANNEL_ID = "m0_monitor"
+        private const val CHANNEL_ID = "covenant_monitor"
         private const val NOTIFICATION_ID = 12
         private const val MAX_EVENTS = 40
-        private const val TAG = "M0HeartbeatMonitor"
+        private const val TAG = "CovenantHeartbeatMonitor"
 
         @Synchronized
         fun recordHeartbeat(context: Context) {
@@ -66,10 +66,10 @@ class HeartbeatMonitorWorker(context: Context, parameters: WorkerParameters) : C
         fun notifyStale(context: Context) {
             val manager = context.getSystemService(NotificationManager::class.java)
             if (Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "M0 heartbeat monitor", NotificationManager.IMPORTANCE_HIGH)
+                NotificationChannel(CHANNEL_ID, "Covenant heartbeat monitor", NotificationManager.IMPORTANCE_HIGH)
             )
             val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(context, CHANNEL_ID) else Notification.Builder(context)
-            manager.notify(NOTIFICATION_ID, builder.setContentTitle("Smart Focus M0")
+            manager.notify(NOTIFICATION_ID, builder.setContentTitle("The Covenant")
                 .setContentText("غياب نبضة الخدمة؛ افتح التطبيق وافحص السجل")
                 .setSmallIcon(android.R.drawable.ic_dialog_alert)
                 .setAutoCancel(true)
