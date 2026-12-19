@@ -1,2 +1,2 @@
-# Ahd-Smart-Focus-Mode
-Ahd / Smart Focus Mode project; initial M0 build scaffolding
+# العهد / The Covenant
+Smart Focus Mode — M0 build scaffolding
