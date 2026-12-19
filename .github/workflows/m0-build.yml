@@ -85,7 +85,7 @@ jobs:
             android/app/build/reports/androidTests/
             android/app/build/outputs/androidTest-results/
             artifacts/android-logcat.txt
-          if-no-files-found: error
+          if-no-files-found: warn
 
   android:
     name: Android test app
