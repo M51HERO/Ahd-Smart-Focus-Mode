@@ -4,12 +4,9 @@ import android.Manifest
 import android.app.Activity
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -33,16 +30,6 @@ class MainActivity : Activity() {
     private val adminComponent by lazy { ComponentName(this, M0DeviceAdminReceiver::class.java) }
     private val handler = Handler(Looper.getMainLooper())
     private var cooldownUntil = 0L
-    private var timezoneReceiverRegistered = false
-    private val timezoneReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == Intent.ACTION_TIMEZONE_CHANGED) {
-                record("timezone_changed")
-                refresh()
-            }
-        }
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         buildUi()
@@ -53,25 +40,12 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        registerTimezoneReceiver()
         detectStaleHeartbeat()
         refresh()
     }
 
     override fun onPause() {
-        if (timezoneReceiverRegistered) {
-            unregisterReceiver(timezoneReceiver)
-            timezoneReceiverRegistered = false
-        }
         super.onPause()
-    }
-
-    private fun registerTimezoneReceiver() {
-        if (timezoneReceiverRegistered) return
-        val filter = IntentFilter(Intent.ACTION_TIMEZONE_CHANGED)
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(timezoneReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        else registerReceiver(timezoneReceiver, filter)
-        timezoneReceiverRegistered = true
     }
 
     private fun buildUi() {
