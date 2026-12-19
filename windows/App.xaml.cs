@@ -4,7 +4,7 @@ using Forms = System.Windows.Forms;
 
 namespace Covenant;
 
-public partial class App : Application
+public partial class App : System.Windows.Application
 {
     private Forms.NotifyIcon? _trayIcon;
     private Forms.ToolStripMenuItem? _openMenuItem;
