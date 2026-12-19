@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.Diagnostics;
 using System.Windows;
 using Forms = System.Windows.Forms;
 
@@ -9,9 +10,23 @@ public partial class App : System.Windows.Application
     private Forms.NotifyIcon? _trayIcon;
     private Forms.ToolStripMenuItem? _openMenuItem;
 
-    private void Application_Startup(object sender, StartupEventArgs e)
+    private async void Application_Startup(object sender, StartupEventArgs e)
     {
         AppLocalization.Initialize();
+        if (e.Args.Length > 0 && e.Args[0] == "--smoke-test")
+        {
+            if (e.Args.Length != 2 || string.IsNullOrWhiteSpace(e.Args[1]))
+            {
+                Trace.TraceError("Expected --smoke-test <output-json>.");
+                Shutdown(1);
+                return;
+            }
+
+            ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown;
+            var exitCode = await RuntimeSmokeCheck.RunAsync(this, e.Args[1]);
+            Shutdown(exitCode);
+            return;
+        }
 
         var window = new MainWindow();
         MainWindow = window;

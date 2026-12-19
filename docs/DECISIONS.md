@@ -13,7 +13,12 @@
 | 2026-12-18 | يستخدم تطبيق Windows الاختباري مؤقتًا مستمع TCP/HTTP تشخيصيًا على المنفذ M0-only `55381`، مربوطًا بعنوان IPv4 خاص مكتشف فقط، ولا يعمل إلا عند بدء المستخدم له. يعيد محتوى ثابتًا `M0-OK`. يتحقق المستخدم من قاعدة واردة Private + LocalSubnet ومن وصول المتصفح على الهاتف، ثم يحذف القاعدة. هذا المنفذ والمستمع ليسا منفذ المنتج ولا بروتوكول M4. | أداة M0 اليدوية؛ PROJECT_MAP.md وM0_DEVICE_TEST.md |
 | 2026-12-18 | إعادة الاقتران لا تمسح بيان اليوم المجمّد ولا تخفف الحماية؛ يثبت التنسيق الكامل للرسائل قبل M4. | `protocol/PROTOCOL_V1.md` قبل M4 |
 | 2026-12-19 | استجابةً لهدف التسليم الآلي، تصبح بوابة M0 لهذا المسار تحققًا آليًا على GitHub Actions المجاني مع محاكاة/اختبارات تكاملية قابلة لإعادة التشغيل، ولا تتطلب تدخل المستخدم أو جهازًا فعليًا لقبول بدء M1. يظل اختبار `docs/M0_DEVICE_TEST.md` دليلًا اختياريًا على هاتف المستخدم وحاسوبه، ولا ندعي أن CI يثبت خصائص جهاز Xiaomi/HyperOS الفعلية. | بوابة M0/M1؛ PROJECT_MAP.md و`.github/workflows/m0-build.yml` |
-| 2026-12-19 | بدأ تنفيذ M1 تحت بوابة M0 الآلية: Android بهوية `io.github.m51hero.covenant` وCompose/KSP/Room/CameraX وWindows بهوية `Covenant.exe`، مع اختبارات بروتوكول حتمية ومحاكاة Android headless في CI. لا تُعد التوافقات منتهية حتى ينجح تشغيل CI لهذا الفرق. | M1؛ `android/` و`windows/` و`protocol/` و`.github/workflows/m0-build.yml` |
+| 2026-12-19 | بدأ تنفيذ M1 تحت بوابة M0 الآلية: Android بهوية `io.github.m51hero.covenant` وCompose/KSP/Room/CameraX وWindows بهوية `Covenant.exe`، مع اختبارات لمرجع البروتوكول في Python؛ تسمية المحاكاة السابقة لا تعني تشغيل Android. لا تُعد التوافقات منتهية حتى ينجح تشغيل CI لهذا الفرق. | M1؛ `android/` و`windows/` و`protocol/` و`.github/workflows/m0-build.yml` |
+
+| 2026-12-19 | نجح بناء Android وWindows ومرجع Python على `286413e` في CI رقم 20. لا يعد ذلك إثبات تشغيل التطبيقين أو اكتمال M1–M4. | [دليل البناء](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/50518886501)؛ docs/M1_VERIFICATION.md |
+| 2026-12-19 | يستخدم AGP دعم Kotlin المدمج، وتحاذي إضافة Compose compiler 2.4.21 إصدار KGP. يتطلب المكدس compileSdk 37.1 بصيغة minorApiLevel؛ يبقى targetSdk 36 وminSdk 29. | [Kotlin المدمج](https://developer.android.com/build/migrate-to-built-in-kotlin#kotlin-version)؛ android/ |
+| 2026-12-19 | بوابة تشغيل M1: اختبارات تطبيق Android مثبت فعليًا على محاكي API 29 و36، وتشغيل نافذة WPF المنشورة بالعربية والإنجليزية. يرفض CI التقارير المفقودة والاختبارات المتخطاة أو الناقصة والفاشلة. لا يبدأ M2/M3 قبل نجاح هذه البوابة. | .github/workflows/m0-build.yml؛ اختبارات التطبيقين |
+| 2026-12-19 | محاكاة Python دليل على المرجع فقط. اختبار M0 اليدوي اختياري لبدء M1؛ متطلبات القبول الميداني النهائي لا تزال معلقة ولا ينسب نجاحها إلى المحاكي. | PROJECT_MAP.md؛ docs/M1_VERIFICATION.md |
 
 ## مصادر المكدس ذات الصلة
 

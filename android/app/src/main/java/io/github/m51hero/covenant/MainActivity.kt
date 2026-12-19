@@ -43,10 +43,11 @@ import java.util.concurrent.TimeUnit
 class MainActivity : ComponentActivity() {
     private val prefs by lazy { getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE) }
     private val admin by lazy { ComponentName(this, CovenantDeviceAdminReceiver::class.java) }
-    private var state by mutableStateOf(readState())
+    private var state by mutableStateOf(GuardianState(false, false, "لم تصل نبضة بعد", emptyList()))
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        refresh()
         scheduleMonitor()
         setContent { CovenantTheme { CovenantScreen(state, ::enableAdmin, ::lockNow, ::startGuardian, ::stopGuardian, ::refresh) } }
     }
@@ -79,15 +80,29 @@ class MainActivity : ComponentActivity() {
             arrayOf(Manifest.permission.POST_NOTIFICATIONS)
         } else emptyArray()
         if (missing.isNotEmpty()) { requestPermissions(missing, REQUEST_PERMISSIONS); return }
-        prefs.edit().putBoolean(KEY_MONITOR_ENABLED, true).apply()
-        ContextCompat.startForegroundService(this, Intent(this, HeartbeatService::class.java))
-        record("service_start_requested")
+        try {
+            ContextCompat.startForegroundService(this, Intent(this, HeartbeatService::class.java))
+            prefs.edit().putBoolean(KEY_MONITOR_ENABLED, true).apply()
+            record("service_start_requested")
+        } catch (error: IllegalStateException) {
+            Log.e(TAG, "Foreground service start was rejected", error)
+            record("service_start_failed:" + error.javaClass.simpleName)
+        } catch (error: SecurityException) {
+            Log.e(TAG, "Foreground service permission was rejected", error)
+            record("service_start_failed:" + error.javaClass.simpleName)
+        }
         refresh()
     }
 
     override fun onRequestPermissionsResult(code: Int, permissions: Array<String>, results: IntArray) {
         super.onRequestPermissionsResult(code, permissions, results)
-        if (code == REQUEST_PERMISSIONS && results.all { it == PackageManager.PERMISSION_GRANTED }) startGuardian()
+        if (code != REQUEST_PERMISSIONS) return
+        if (results.isEmpty() || permissions.size != results.size || results.any { it != PackageManager.PERMISSION_GRANTED }) {
+            record("notification_permission_denied_or_cancelled")
+            refresh()
+            return
+        }
+        startGuardian()
     }
 
     private fun stopGuardian() {

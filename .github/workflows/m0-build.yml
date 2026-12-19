@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   protocol:
-    name: Protocol and Android headless simulation
+    name: Python protocol reference tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -20,9 +20,11 @@ jobs:
           python-version: '3.12'
       - name: Install timezone data
         run: python -m pip install --disable-pip-version-check --no-input tzdata
+      - name: Verify CI report validation
+        run: python -m unittest discover -s .github/scripts -p "test_*.py" -v
       - name: Run deterministic protocol tests
         run: python -m unittest discover -s protocol/tests -v
-      - name: Run Android headless protocol simulation
+      - name: Run protocol transcript simulation
         run: |
           mkdir -p artifacts
           python protocol/tests/android_simulation.py --output artifacts/android-protocol-simulation.json
@@ -31,6 +33,58 @@ jobs:
         with:
           name: Covenant-protocol-evidence
           path: artifacts/android-protocol-simulation.json
+          if-no-files-found: error
+
+  android-runtime:
+    name: Android runtime API ${{ matrix.api }}
+    needs: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [29, 36]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up Temurin 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platforms;android-37.1 build-tools;37.0.0'
+      - name: Set up Gradle 9.7.0
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '9.7.0'
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Launch app and run Android instrumented tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: google_apis
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
+          disable-animations: true
+          script: bash .github/scripts/run_android_tests.sh
+      - name: Verify instrumented tests actually ran
+        run: python .github/scripts/verify_android_results.py
+      - name: Upload Android runtime evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: Covenant-android-runtime-api-${{ matrix.api }}
+          path: |
+            android/app/build/reports/androidTests/
+            android/app/build/outputs/androidTest-results/
+            artifacts/android-logcat.txt
           if-no-files-found: error
 
   android:
@@ -83,7 +137,7 @@ jobs:
         run: python -m unittest discover -s protocol/tests -v
       - name: Publish Windows test app
         run: dotnet publish windows/SmartFocus.Test.csproj --configuration Release --runtime win-x64 --self-contained true --output artifacts/Covenant-windows
-      - name: Run Windows integration smoke
+      - name: Verify published Windows files
         shell: pwsh
         run: |
           $publish = Resolve-Path artifacts/Covenant-windows
@@ -100,6 +154,26 @@ jobs:
           }
           $hash = (Get-FileHash -LiteralPath $exe.FullName -Algorithm SHA256).Hash
           "Covenant.exe SHA256: $hash" | Set-Content -LiteralPath artifacts/windows-smoke.txt -Encoding utf8
+      - name: Launch published WPF app and verify runtime
+        shell: pwsh
+        run: |
+          $report = Join-Path $PWD 'artifacts/windows-runtime.json'
+          $exe = Join-Path $PWD 'artifacts/Covenant-windows/Covenant.exe'
+          $process = Start-Process -FilePath $exe -ArgumentList @('--smoke-test', $report) -PassThru -WindowStyle Hidden
+          if (-not $process.WaitForExit(60000)) {
+            Stop-Process -Id $process.Id -Force
+            throw 'WPF runtime test timed out.'
+          }
+          if ($process.ExitCode -ne 0) { throw "WPF runtime test failed with exit code $($process.ExitCode)." }
+          $result = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
+          if ($result.result -ne 'passed') { throw 'WPF runtime report did not pass.' }
+      - name: Upload Windows runtime evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: Covenant-windows-runtime
+          path: artifacts/windows-runtime.json
+          if-no-files-found: warn
       - name: Package Windows artifact
         shell: pwsh
         run: Compress-Archive -Path artifacts/Covenant-windows/* -DestinationPath artifacts/Covenant-windows.zip -Force
@@ -110,4 +184,5 @@ jobs:
           path: |
             artifacts/Covenant-windows.zip
             artifacts/windows-smoke.txt
+            artifacts/windows-runtime.json
           if-no-files-found: error
