@@ -55,6 +55,12 @@ jobs:
         uses: android-actions/setup-android@v4
         with:
           packages: 'platforms;android-37.1 build-tools;37.0.0'
+      - name: Remove unused Android SDK packages
+        run: |
+          find "$ANDROID_HOME/platforms" -mindepth 1 -maxdepth 1 ! -name 'android-37.1' -exec rm -rf {} +
+          find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 ! -name '37.0.0' -exec rm -rf {} +
+          rm -rf "$ANDROID_HOME/system-images" "$ANDROID_HOME/sources" "$ANDROID_HOME/ndk" "$ANDROID_HOME/cmake"
+          df -h "$ANDROID_HOME"
       - name: Set up Gradle 9.7.0
         uses: gradle/actions/setup-gradle@v6
         with:
@@ -72,7 +78,7 @@ jobs:
           target: google_apis
           profile: pixel_2
           cores: 4
-          disk-size: 4G
+          disk-size: 6G
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
           disable-animations: true
           script: bash .github/scripts/run_android_tests.sh
