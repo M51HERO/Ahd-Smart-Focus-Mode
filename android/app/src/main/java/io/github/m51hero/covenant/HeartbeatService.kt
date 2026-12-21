@@ -70,6 +70,8 @@ class HeartbeatService : Service() {
         }
         getSharedPreferences(MainActivity.STATE_PREFS, MODE_PRIVATE).edit().putBoolean(MainActivity.KEY_SERVICE_RUNNING, false).apply()
         record("service_onDestroy")
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
         notifyLifecycle("توقفت الخدمة؛ سيكشف WorkManager النبضة المفقودة بأفضل جهد", ongoing = false)
         super.onDestroy()
     }
