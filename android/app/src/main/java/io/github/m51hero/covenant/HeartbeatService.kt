@@ -38,6 +38,9 @@ class HeartbeatService : Service() {
             if (Build.VERSION.SDK_INT >= 34) startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
             else if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_NONE)
             else startForeground(NOTIFICATION_ID, notification)
+            // Keep an explicit record as well: API 36 can accept the foreground
+            // transition while omitting the service notification from activeNotifications.
+            getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification)
             registerTimezoneReceiver()
             record("service_created")
             handler.post(tick)
