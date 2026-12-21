@@ -1,25 +1,26 @@
-using System.Diagnostics;
-using System.Net;
-using System.Net.NetworkInformation;
-using System.Net.Sockets;
-using System.Text;
+using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
 
 namespace Covenant;
 
 public partial class MainWindow : Window
 {
-    private const int DiagnosticPort = 55381;
-    private static readonly byte[] ProbeResponse = Encoding.ASCII.GetBytes(
-        "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 5\r\nConnection: close\r\n\r\nM0-OK");
-
-    private TcpListener? _listener;
-    private CancellationTokenSource? _listenerCancellation;
+    private readonly TaskStore _store = new();
+    private readonly ObservableCollection<CovenantTask> _allTasks = new();
+    private readonly ObservableCollection<CovenantTask> _visibleTasks = new();
+    private readonly DateOnly _tomorrow = DateOnly.FromDateTime(DateTime.Now).AddDays(1);
+    private bool _tomorrowFrozen;
     private bool _isClosing;
+
+    public ObservableCollection<CovenantTask> VisibleTasks => _visibleTasks;
 
     public MainWindow()
     {
         InitializeComponent();
+        DataContext = this;
         ApplyLocalization();
     }
 
@@ -29,336 +30,241 @@ public partial class MainWindow : Window
         AppLocalization.ApplyTo(this);
         ProductNameText.Text = AppLocalization.ProductName;
         DescriptionText.Text = AppLocalization.Description;
-        ReachabilityHeadingText.Text = AppLocalization.ReachabilityHeading;
-        ReachabilityDescriptionText.Text = AppLocalization.ReachabilityDescription;
-        RefreshButton.Content = AppLocalization.Refresh;
-        StartButton.Content = AppLocalization.StartListener;
-        StopButton.Content = AppLocalization.StopListener;
-        RecordHeadingText.Text = AppLocalization.RecordHeading;
-        RecordWindowsText.Text = $"• {AppLocalization.RecordWindows}";
-        RecordFirewallText.Text = $"• {AppLocalization.RecordFirewall}";
-        RecordHostText.Text = $"• {AppLocalization.RecordHost}";
-        RecordEventsText.Text = $"• {AppLocalization.RecordEvents}";
-        StatusText.Text = AppLocalization.ListenerStopped;
-    }
-
-    private void SetStatus(string status)
-    {
-        StatusText.Text = status;
-        if (System.Windows.Application.Current is App app)
-        {
-            app.UpdateTrayStatus(status);
-        }
+        LanguageButton.Content = AppLocalization.LanguageButton;
+        AddHeadingText.Text = AppLocalization.AddHeading;
+        TaskTitleInput.ToolTip = AppLocalization.TaskTitlePlaceholder;
+        RequiredInput.Content = AppLocalization.Required;
+        AddTaskButton.Content = AppLocalization.AddTask;
+        TaskListHeadingText.Text = AppLocalization.TaskListHeading;
+        SearchInput.ToolTip = AppLocalization.SearchTasks;
+        DeleteTaskButton.Content = AppLocalization.DeleteTask;
+        TaskHintText.Text = AppLocalization.TaskHint;
+        TomorrowGroup.Header = AppLocalization.Tomorrow;
+        TomorrowHeadingText.Text = $"{AppLocalization.Tomorrow} · {_tomorrow:yyyy-MM-dd}";
+        TomorrowDescriptionText.Text = AppLocalization.TomorrowDescription;
+        SavePlanButton.Content = AppLocalization.SavePlan;
+        FreezePlanButton.Content = AppLocalization.FreezePlan;
+        HistoryGroup.Header = AppLocalization.History;
+        HistorySearchInput.ToolTip = AppLocalization.SearchHistory;
+        PlanColumn.Header = AppLocalization.Plan;
+        DoneColumn.Header = AppLocalization.Done;
+        TitleColumn.Header = AppLocalization.TaskTitle;
+        CategoryColumn.Header = AppLocalization.Category;
+        RequiredColumn.Header = AppLocalization.Required;
+        CategorySelector.ItemsSource = AppLocalization.Categories;
+        if (CategorySelector.SelectedIndex < 0) CategorySelector.SelectedIndex = 0;
+        RefreshLocalizedTaskLabels();
+        UpdatePlanState();
+        UpdateTodayStatus();
+        SetStatus(AppLocalization.TaskHint);
     }
 
     private void Window_Loaded(object sender, RoutedEventArgs e)
     {
-        RefreshInterfaces();
+        _allTasks.Clear();
+        foreach (var task in _store.LoadTasks())
+        {
+            task.PropertyChanged += Task_PropertyChanged;
+            _allTasks.Add(task);
+        }
+        var plan = _store.LoadTomorrowPlan(_tomorrow);
+        _tomorrowFrozen = plan.IsFrozen;
+        foreach (var task in _allTasks) task.IsPlanned = plan.TaskIds.Contains(task.Id);
+        RefreshTasks();
+        RefreshHistory();
+        UpdatePlanState();
     }
 
-    private void RefreshInterfaces_Click(object sender, RoutedEventArgs e)
+    private void Window_Closing(object? sender, CancelEventArgs e) => _isClosing = true;
+
+    private void LanguageButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_listener is not null)
+        AppLocalization.SetLanguage(AppLocalization.IsRightToLeft ? "en" : "ar");
+        ApplyLocalization();
+        RefreshTasks();
+        RefreshHistory();
+        if (System.Windows.Application.Current is App app) app.UpdateTrayStatus(StatusText.Text);
+    }
+
+    private void AddTask_Click(object sender, RoutedEventArgs e)
+    {
+        AddTask();
+    }
+
+    private void TaskTitleInput_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter) AddTask();
+    }
+
+    private void AddTask()
+    {
+        var title = TaskTitleInput.Text.Trim();
+        if (title.Length < 2)
         {
-            SetStatus("Stop the test listener before changing interfaces.");
+            SetStatus(AppLocalization.TaskTitleRequired);
+            TaskTitleInput.Focus();
             return;
         }
-
-        RefreshInterfaces();
+        var category = CategorySelector.SelectedItem as string ?? AppLocalization.CategoryKeys[0];
+        var task = _store.AddTask(title, AppLocalization.CategoryKey(category), RequiredInput.IsChecked == true);
+        task.PropertyChanged += Task_PropertyChanged;
+        _allTasks.Insert(0, task);
+        TaskTitleInput.Clear();
+        RequiredInput.IsChecked = false;
+        RefreshTasks();
+        RefreshHistory();
+        SetStatus(AppLocalization.TaskAdded);
     }
 
-    private void RefreshInterfaces()
+    private void DeleteTask_Click(object sender, RoutedEventArgs e)
     {
-        try
+        if (TaskList.SelectedItem is not CovenantTask task)
         {
-            var options = GetPrivateLanInterfaces();
-            InterfaceSelector.ItemsSource = options;
-            InterfaceSelector.SelectedIndex = options.Count > 0 ? 0 : -1;
-            StartButton.IsEnabled = options.Count > 0;
-            SetStatus(options.Count > 0
-                ? $"Found {options.Count} active Wi-Fi/Ethernet private IPv4 address(es). Start only while the selected Windows profile is Private."
-                : "No active Wi-Fi/Ethernet interface with a private IPv4 address was found. Connect to the intended LAN and refresh.");
-        }
-        catch (Exception ex)
-        {
-            InterfaceSelector.ItemsSource = null;
-            StartButton.IsEnabled = false;
-            SetStatus($"Could not read network interfaces: {ex.Message}");
-        }
-    }
-
-    private static List<LanInterfaceOption> GetPrivateLanInterfaces()
-    {
-        var result = new List<LanInterfaceOption>();
-        foreach (var adapter in NetworkInterface.GetAllNetworkInterfaces())
-        {
-            if (adapter.OperationalStatus != OperationalStatus.Up ||
-                adapter.NetworkInterfaceType is not (NetworkInterfaceType.Ethernet or NetworkInterfaceType.Wireless80211))
-            {
-                continue;
-            }
-
-            try
-            {
-                var properties = adapter.GetIPProperties();
-                var ipv4Properties = properties?.GetIPv4Properties();
-                if (properties is null || ipv4Properties is null || ipv4Properties.Index <= 0 ||
-                    properties.UnicastAddresses is not { } unicastAddresses)
-                {
-                    continue;
-                }
-
-                foreach (var unicastAddress in unicastAddresses)
-                {
-                    var address = unicastAddress?.Address;
-                    if (address is null || address.AddressFamily != AddressFamily.InterNetwork || !IsPrivateLanAddress(address))
-                    {
-                        continue;
-                    }
-
-                    result.Add(new LanInterfaceOption(adapter.Name, adapter.Description, ipv4Properties.Index, address));
-                }
-            }
-            catch (NetworkInformationException)
-            {
-                // Interfaces without readable IPv4 properties are not eligible for this probe.
-            }
-            catch (PlatformNotSupportedException)
-            {
-                // Interfaces without IPv4 support are not eligible for this probe.
-            }
-            catch (InvalidOperationException)
-            {
-                // A network adapter may disappear while its properties are being read.
-            }
-            catch (NotSupportedException)
-            {
-                // Some virtual or driver-managed adapters do not expose standard IPv4 properties.
-            }
-        }
-
-        return result
-            .DistinctBy(option => option.Address)
-            .OrderBy(option => option.DisplayName, StringComparer.CurrentCultureIgnoreCase)
-            .ThenBy(option => option.Address.ToString(), StringComparer.Ordinal)
-            .ToList();
-    }
-
-    private static bool IsPrivateLanAddress(IPAddress address)
-    {
-        if (IPAddress.IsLoopback(address))
-        {
-            return false;
-        }
-
-        var bytes = address.GetAddressBytes();
-        return bytes.Length == 4 &&
-               (bytes[0] == 10 ||
-                (bytes[0] == 172 && bytes[1] is >= 16 and <= 31) ||
-                (bytes[0] == 192 && bytes[1] == 168));
-    }
-
-    private async void StartListener_Click(object sender, RoutedEventArgs e)
-    {
-        if (_listener is not null)
-        {
-            SetStatus("The diagnostic listener is already running.");
+            SetStatus(AppLocalization.SelectTask);
             return;
         }
+        _store.DeleteTask(task);
+        _allTasks.Remove(task);
+        RefreshTasks();
+        RefreshHistory();
+        SetStatus(AppLocalization.TaskDeleted);
+    }
 
-        if (InterfaceSelector.SelectedItem is not LanInterfaceOption selected)
+    private void TaskCompleted_Changed(object sender, RoutedEventArgs e)
+    {
+        if (sender is CheckBox { DataContext: CovenantTask task })
         {
-            SetStatus("Select an active private LAN IPv4 interface first.");
+            _store.UpdateTask(task);
+            RefreshTasks();
+            RefreshHistory();
+            UpdateTodayStatus();
+        }
+    }
+
+    private void PlanCheckBox_Changed(object sender, RoutedEventArgs e)
+    {
+        if (sender is not CheckBox { DataContext: CovenantTask task }) return;
+        if (_tomorrowFrozen)
+        {
+            task.IsPlanned = !task.IsPlanned;
+            SetStatus(AppLocalization.PlanFrozen);
             return;
         }
-
-        StartButton.IsEnabled = false;
-        SetStatus($"Checking the Windows network profile for {selected.Address}…");
-        try
+        var requiredCount = _allTasks.Count(t => t.IsPlanned && t.IsRequired);
+        if (requiredCount > 5)
         {
-            selected = FindCurrentInterface(selected)
-                ?? throw new InvalidOperationException("The selected address is no longer assigned to an active Wi-Fi/Ethernet interface. Refresh the interface list.");
-
-            var profile = await GetNetworkProfileAsync(selected.InterfaceIndex);
-            if (!string.Equals(profile, "Private", StringComparison.OrdinalIgnoreCase))
-            {
-                throw new InvalidOperationException(
-                    $"The selected interface is classified as '{profile}'. Set its Windows network profile to Private before starting the listener.");
-            }
-
-            if (_isClosing)
-            {
-                return;
-            }
-
-            selected = FindCurrentInterface(selected)
-                ?? throw new InvalidOperationException("The selected address changed while the network profile was checked. Refresh the interface list and try again.");
-
-            var listener = new TcpListener(selected.Address, DiagnosticPort);
-            listener.Start();
-            var cancellation = new CancellationTokenSource();
-            _listener = listener;
-            _listenerCancellation = cancellation;
-            StopButton.IsEnabled = true;
-            EndpointText.Text = $"Test endpoint: http://{selected.Address}:{DiagnosticPort}/";
-            SetStatus("Listening on the selected private IPv4 address only. Add the Private + LocalSubnet firewall rule, then open the endpoint from the phone.");
-            _ = RunListenerAsync(listener, cancellation);
+            task.IsPlanned = false;
+            SetStatus(AppLocalization.RequiredLimit);
         }
-        catch (SocketException ex)
+        UpdatePlanState();
+    }
+
+    private void SavePlan_Click(object sender, RoutedEventArgs e)
+    {
+        SavePlan(false);
+    }
+
+    private void FreezePlan_Click(object sender, RoutedEventArgs e)
+    {
+        var requiredCount = _allTasks.Count(t => t.IsPlanned && t.IsRequired);
+        if (requiredCount is < 1 or > 5)
         {
-            SetStatus(ex.SocketErrorCode == SocketError.AddressAlreadyInUse
-                ? $"TCP port {DiagnosticPort} is already in use. Stop the other listener and try again."
-                : $"Could not bind TCP port {DiagnosticPort} to {selected.Address}: {ex.Message}");
+            SetStatus(AppLocalization.RequiredRange);
+            return;
         }
-        catch (Exception ex)
+        SavePlan(true);
+    }
+
+    private void SavePlan(bool freeze)
+    {
+        if (_tomorrowFrozen)
         {
-            SetStatus($"Listener was not started: {ex.Message}");
+            SetStatus(AppLocalization.PlanFrozen);
+            return;
         }
-        finally
+        var requiredCount = _allTasks.Count(t => t.IsPlanned && t.IsRequired);
+        if (requiredCount > 5)
         {
-            if (_listener is null && !_isClosing)
-            {
-                StartButton.IsEnabled = InterfaceSelector.Items.Count > 0;
-            }
+            SetStatus(AppLocalization.RequiredLimit);
+            return;
+        }
+        _store.SaveTomorrowPlan(_tomorrow, _allTasks.Where(t => t.IsPlanned).Select(t => t.Id), freeze);
+        _tomorrowFrozen = freeze;
+        RefreshHistory();
+        UpdatePlanState();
+        SetStatus(freeze ? AppLocalization.PlanFrozen : AppLocalization.PlanSaved);
+    }
+
+    private void SearchInput_TextChanged(object sender, TextChangedEventArgs e) => RefreshTasks();
+    private void HistorySearch_TextChanged(object sender, TextChangedEventArgs e) => RefreshHistory();
+
+    private void Task_PropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(CovenantTask.IsCompleted))
+        {
+            UpdateTodayStatus();
         }
     }
 
-    private void StopListener_Click(object sender, RoutedEventArgs e)
+    private void RefreshTasks()
     {
-        StopListener("Test listener stopped.");
+        var query = SearchInput?.Text.Trim() ?? string.Empty;
+        _visibleTasks.Clear();
+        foreach (var task in _allTasks.Where(t => string.IsNullOrWhiteSpace(query) || t.Title.Contains(query, StringComparison.CurrentCultureIgnoreCase) || AppLocalization.CategoryName(t.Category).Contains(query, StringComparison.CurrentCultureIgnoreCase)))
+        {
+            _visibleTasks.Add(task);
+        }
+        RefreshLocalizedTaskLabels();
+        UpdatePlanState();
     }
 
-    private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
+    private void RefreshLocalizedTaskLabels()
     {
-        _isClosing = true;
-        StopListener("Test listener stopped because the window is closing.");
+        if (TaskList is null) return;
+        CategoryColumn.DisplayMemberBinding = new System.Windows.Data.Binding("Category") { Converter = new CategoryConverter() };
+        RequiredColumn.DisplayMemberBinding = new System.Windows.Data.Binding("IsRequired") { Converter = new RequiredConverter() };
     }
 
-    private void StopListener(string status)
+    private void RefreshHistory()
     {
-        var listener = _listener;
-        var cancellation = _listenerCancellation;
-        _listener = null;
-        _listenerCancellation = null;
-        cancellation?.Cancel();
-        listener?.Stop();
-
-        StartButton.IsEnabled = InterfaceSelector.Items.Count > 0;
-        StopButton.IsEnabled = false;
-        EndpointText.Text = string.Empty;
-        SetStatus(status);
+        if (HistoryList is null) return;
+        HistoryList.ItemsSource = _store.SearchHistory(HistorySearchInput?.Text ?? string.Empty);
     }
 
-    private static LanInterfaceOption? FindCurrentInterface(LanInterfaceOption selected)
+    private void UpdatePlanState()
     {
-        return GetPrivateLanInterfaces().FirstOrDefault(option =>
-            option.InterfaceIndex == selected.InterfaceIndex && option.Address.Equals(selected.Address));
+        if (PlanStatusText is null) return;
+        var planned = _allTasks.Count(t => t.IsPlanned);
+        var required = _allTasks.Count(t => t.IsPlanned && t.IsRequired);
+        RequiredCountText.Text = string.Format(AppLocalization.RequiredCount, required);
+        PlanStatusText.Text = _tomorrowFrozen ? AppLocalization.Frozen : string.Format(AppLocalization.PlanCount, planned);
+        SavePlanButton.IsEnabled = !_tomorrowFrozen;
+        FreezePlanButton.IsEnabled = !_tomorrowFrozen;
     }
 
-    private async Task RunListenerAsync(TcpListener listener, CancellationTokenSource cancellation)
+    private void UpdateTodayStatus()
     {
-        var token = cancellation.Token;
-        string? failure = null;
-        try
-        {
-            while (!token.IsCancellationRequested)
-            {
-                using var client = await listener.AcceptTcpClientAsync(token);
-                using var stream = client.GetStream();
-                await stream.WriteAsync(ProbeResponse.AsMemory(), token);
-                SetStatus("A LAN client reached the probe; the HTTP response body was M0-OK.");
-            }
-        }
-        catch (OperationCanceledException) when (token.IsCancellationRequested)
-        {
-        }
-        catch (SocketException) when (token.IsCancellationRequested)
-        {
-        }
-        catch (ObjectDisposedException) when (token.IsCancellationRequested)
-        {
-        }
-        catch (Exception ex)
-        {
-            failure = $"Listener stopped after a network error: {ex.Message}";
-        }
-        finally
-        {
-            listener.Stop();
-            if (ReferenceEquals(_listener, listener))
-            {
-                _listener = null;
-                if (ReferenceEquals(_listenerCancellation, cancellation))
-                {
-                    _listenerCancellation = null;
-                }
-
-                StartButton.IsEnabled = InterfaceSelector.Items.Count > 0;
-                StopButton.IsEnabled = false;
-                EndpointText.Text = string.Empty;
-                SetStatus(failure ?? AppLocalization.ListenerStopped);
-            }
-
-            cancellation.Dispose();
-        }
+        var total = _allTasks.Count;
+        var done = _allTasks.Count(t => t.IsCompleted);
+        TodayStatusText.Text = string.Format(AppLocalization.TodayStatus, done, total);
     }
 
-    private static async Task<string> GetNetworkProfileAsync(int interfaceIndex)
+    private void SetStatus(string message)
     {
-        var startInfo = new ProcessStartInfo("powershell.exe")
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true
-        };
-        startInfo.ArgumentList.Add("-NoLogo");
-        startInfo.ArgumentList.Add("-NoProfile");
-        startInfo.ArgumentList.Add("-NonInteractive");
-        startInfo.ArgumentList.Add("-Command");
-        startInfo.ArgumentList.Add(
-            $"$ErrorActionPreference = 'Stop'; (Get-NetConnectionProfile -InterfaceIndex {interfaceIndex} -ErrorAction Stop | Select-Object -First 1).NetworkCategory");
-
-        using var process = Process.Start(startInfo)
-            ?? throw new InvalidOperationException("Could not start Windows PowerShell to verify the network profile.");
-        var outputTask = process.StandardOutput.ReadToEndAsync();
-        var errorTask = process.StandardError.ReadToEndAsync();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
-        try
-        {
-            await process.WaitForExitAsync(timeout.Token);
-        }
-        catch (OperationCanceledException)
-        {
-            try
-            {
-                process.Kill(entireProcessTree: true);
-            }
-            catch (InvalidOperationException)
-            {
-            }
-
-            throw new TimeoutException("Timed out while checking the Windows network profile.");
-        }
-
-        var output = (await outputTask).Trim();
-        var error = (await errorTask).Trim();
-        if (process.ExitCode != 0 || string.IsNullOrWhiteSpace(output))
-        {
-            throw new InvalidOperationException(
-                string.IsNullOrWhiteSpace(error)
-                    ? "Windows did not return a network profile for this interface."
-                    : $"Could not read the Windows network profile: {error}");
-        }
-
-        return output;
+        StatusText.Text = message;
+        if (System.Windows.Application.Current is App app) app.UpdateTrayStatus(message);
     }
 
-    private sealed record LanInterfaceOption(string Name, string Description, int InterfaceIndex, IPAddress Address)
+    private sealed class CategoryConverter : System.Windows.Data.IValueConverter
     {
-        public string DisplayName => $"{Name} — {Address}";
-        public string Label => string.IsNullOrWhiteSpace(Description) || Description == Name
-            ? DisplayName
-            : $"{DisplayName} ({Description})";
+        public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) => AppLocalization.CategoryName(value?.ToString() ?? string.Empty);
+        public object ConvertBack(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) => throw new NotSupportedException();
+    }
+
+    private sealed class RequiredConverter : System.Windows.Data.IValueConverter
+    {
+        public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) =>
+            value is true ? AppLocalization.Required : AppLocalization.Optional;
+        public object ConvertBack(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) => throw new NotSupportedException();
     }
 }

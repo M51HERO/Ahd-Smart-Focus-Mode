@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -43,13 +44,14 @@ import java.util.concurrent.TimeUnit
 class MainActivity : ComponentActivity() {
     private val prefs by lazy { getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE) }
     private val admin by lazy { ComponentName(this, CovenantDeviceAdminReceiver::class.java) }
-    private var state by mutableStateOf(GuardianState(false, false, "لم تصل نبضة بعد", emptyList()))
+    private var state by mutableStateOf(GuardianState(false, false, false, false, "لم تصل نبضة بعد", emptyList()))
+    private var cameraPreviewActive by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         refresh()
         scheduleMonitor()
-        setContent { CovenantTheme { CovenantScreen(state, ::enableAdmin, ::lockNow, ::startGuardian, ::stopGuardian, ::refresh) } }
+        setContent { CovenantTheme { CovenantScreen(state, ::enableAdmin, ::lockNow, ::startGuardian, ::stopGuardian, ::startCameraPreview, ::stopCameraPreview, ::onCameraError, ::refresh) } }
     }
 
     override fun onResume() {
@@ -94,8 +96,40 @@ class MainActivity : ComponentActivity() {
         refresh()
     }
 
+    private fun startCameraPreview() {
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.CAMERA), REQUEST_CAMERA_PERMISSION)
+            return
+        }
+        cameraPreviewActive = true
+        record("camera_preview_requested")
+        refresh()
+    }
+
+    private fun stopCameraPreview() {
+        cameraPreviewActive = false
+        record("camera_preview_stopped")
+        refresh()
+    }
+
+    private fun onCameraError(error: String) {
+        cameraPreviewActive = false
+        record("camera_preview_failed:$error")
+        refresh()
+    }
+
     override fun onRequestPermissionsResult(code: Int, permissions: Array<String>, results: IntArray) {
         super.onRequestPermissionsResult(code, permissions, results)
+        if (code == REQUEST_CAMERA_PERMISSION) {
+            if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+                cameraPreviewActive = true
+                record("camera_permission_granted")
+            } else {
+                record("camera_permission_denied_or_cancelled")
+            }
+            refresh()
+            return
+        }
         if (code != REQUEST_PERMISSIONS) return
         if (results.isEmpty() || permissions.size != results.size || results.any { it != PackageManager.PERMISSION_GRANTED }) {
             record("notification_permission_denied_or_cancelled")
@@ -124,7 +158,14 @@ class MainActivity : ComponentActivity() {
         val manager = getSystemService(DevicePolicyManager::class.java)
         val heartbeat = prefs.getLong(KEY_HEARTBEAT, 0L)
         val events = prefs.getString(KEY_EVENTS, "").orEmpty().lines().filter(String::isNotBlank).takeLast(MAX_EVENTS)
-        return GuardianState(manager.isAdminActive(admin), prefs.getBoolean(KEY_SERVICE_RUNNING, false), if (heartbeat == 0L) "لم تصل نبضة بعد" else DateFormat.getDateTimeInstance().format(Date(heartbeat)), events)
+        return GuardianState(
+            manager.isAdminActive(admin),
+            prefs.getBoolean(KEY_SERVICE_RUNNING, false),
+            checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED,
+            cameraPreviewActive,
+            if (heartbeat == 0L) "لم تصل نبضة بعد" else DateFormat.getDateTimeInstance().format(Date(heartbeat)),
+            events,
+        )
     }
 
     private fun refresh() { state = readState() }
@@ -146,15 +187,33 @@ class MainActivity : ComponentActivity() {
         const val STALE_AFTER_MS = 2 * 60 * 1000L
         const val MONITOR_WORK = "covenant_heartbeat_monitor"
         private const val REQUEST_PERMISSIONS = 1001
+        private const val REQUEST_CAMERA_PERMISSION = 1002
         private const val MAX_EVENTS = 40
         private const val TAG = "CovenantGuardian"
     }
 }
 
-private data class GuardianState(val admin: Boolean, val running: Boolean, val heartbeat: String, val events: List<String>)
+private data class GuardianState(
+    val admin: Boolean,
+    val running: Boolean,
+    val cameraReady: Boolean,
+    val cameraPreviewActive: Boolean,
+    val heartbeat: String,
+    val events: List<String>,
+)
 
 @Composable
-private fun CovenantScreen(state: GuardianState, enableAdmin: () -> Unit, lockNow: () -> Unit, start: () -> Unit, stop: () -> Unit, refresh: () -> Unit) {
+private fun CovenantScreen(
+    state: GuardianState,
+    enableAdmin: () -> Unit,
+    lockNow: () -> Unit,
+    start: () -> Unit,
+    stop: () -> Unit,
+    startCamera: () -> Unit,
+    stopCamera: () -> Unit,
+    cameraError: (String) -> Unit,
+    refresh: () -> Unit,
+) {
     LazyColumn(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
             Text("العهد", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
@@ -166,6 +225,7 @@ private fun CovenantScreen(state: GuardianState, enableAdmin: () -> Unit, lockNo
                 Text("حالة الحراسة", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text("Device Admin: " + if (state.admin) "مفعّل" else "يحتاج تفعيل")
                 Text("الخدمة: " + if (state.running) "تعمل" else "متوقفة")
+                Text("الكاميرا: " + if (state.cameraReady) "إذن متاح" else "تحتاج إذن")
                 Text("آخر نبضة: " + state.heartbeat)
             } }
         }
@@ -174,9 +234,24 @@ private fun CovenantScreen(state: GuardianState, enableAdmin: () -> Unit, lockNo
                 Button(enableAdmin, Modifier.fillMaxWidth()) { Text("تفعيل صلاحية قفل الجهاز") }
                 Button(start, Modifier.fillMaxWidth()) { Text("بدء الحراسة") }
                 OutlinedButton(stop, Modifier.fillMaxWidth()) { Text("إيقاف الحراسة") }
+                if (state.cameraPreviewActive) {
+                    OutlinedButton(stopCamera, Modifier.fillMaxWidth()) { Text("إيقاف الكاميرا المرئية") }
+                } else {
+                    Button(startCamera, Modifier.fillMaxWidth()) { Text("تشغيل الكاميرا المرئية") }
+                }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(lockNow, Modifier.weight(1f)) { Text("قفل الآن") }
                     OutlinedButton(refresh, Modifier.weight(1f)) { Text("تحديث") }
+                }
+            }
+        }
+        if (state.cameraPreviewActive) {
+            item {
+                Card(Modifier.fillMaxWidth()) {
+                    CameraPreview(
+                        modifier = Modifier.fillMaxWidth().height(220.dp),
+                        onError = cameraError,
+                    )
                 }
             }
         }

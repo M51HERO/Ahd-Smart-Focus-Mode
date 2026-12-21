@@ -4,92 +4,52 @@ namespace Covenant;
 
 internal static class AppLocalization
 {
-    private static readonly IReadOnlyDictionary<string, string> English =
-        new Dictionary<string, string>(StringComparer.Ordinal)
-        {
-            ["ProductName"] = "The Covenant",
-            ["WindowTitle"] = "The Covenant",
-            ["Description"] = "The Covenant is a local Windows companion for Smart Focus Mode.",
-            ["ReachabilityHeading"] = "Private LAN reachability check",
-            ["ReachabilityDescription"] = "Select an active Wi-Fi or Ethernet interface with an RFC1918 IPv4 address. The Windows network profile must be Private. The listener returns only M0-OK on TCP port 55381.",
-            ["Refresh"] = "Refresh",
-            ["StartListener"] = "Start test listener",
-            ["StopListener"] = "Stop",
-            ["RecordHeading"] = "Record during the 90-minute test",
-            ["RecordWindows"] = "Windows version and ESU status",
-            ["RecordFirewall"] = "Private network and local firewall rule",
-            ["RecordHost"] = "DHCP reservation or stable host name",
-            ["RecordEvents"] = "App launch, close, reboot, and event observations",
-            ["OpenWindow"] = "Open window",
-            ["ExitApplication"] = "Exit",
-            ["ListenerStopped"] = "Listener stopped."
-        };
-
-    private static readonly IReadOnlyDictionary<string, string> Arabic =
-        new Dictionary<string, string>(StringComparer.Ordinal)
-        {
-            ["ProductName"] = "العهد",
-            ["WindowTitle"] = "العهد",
-            ["Description"] = "العهد رفيق Windows محلي لوضع التركيز الذكي.",
-            ["ReachabilityHeading"] = "فحص الوصول إلى الشبكة المحلية الخاصة",
-            ["ReachabilityDescription"] = "اختر واجهة Wi-Fi أو Ethernet نشطة بعنوان IPv4 خاص. يجب أن يكون ملف تعريف شبكة Windows خاصًا. يعيد المستمع M0-OK فقط على المنفذ 55381.",
-            ["Refresh"] = "تحديث",
-            ["StartListener"] = "بدء مستمع الاختبار",
-            ["StopListener"] = "إيقاف",
-            ["RecordHeading"] = "سجّل أثناء اختبار التسعين دقيقة",
-            ["RecordWindows"] = "إصدار Windows وحالة ESU",
-            ["RecordFirewall"] = "الشبكة الخاصة وقاعدة الجدار الناري المحلية",
-            ["RecordHost"] = "حجز DHCP أو اسم مضيف ثابت",
-            ["RecordEvents"] = "تشغيل التطبيق وإغلاقه وإعادة التشغيل والملاحظات",
-            ["OpenWindow"] = "فتح النافذة",
-            ["ExitApplication"] = "خروج",
-            ["ListenerStopped"] = "المستمع متوقف."
-        };
-
+    private static readonly string[] Keys = ["Planning", "Work", "Health", "Personal", "Study"];
+    private static readonly IReadOnlyDictionary<string, string> English = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["ProductName"] = "The Covenant", ["WindowTitle"] = "The Covenant",
+        ["Description"] = "Plan the work that matters, keep a clear history, and prepare tomorrow before the day starts.",
+        ["LanguageButton"] = "العربية", ["AddHeading"] = "Add a task", ["TaskTitlePlaceholder"] = "Task name",
+        ["Required"] = "Required", ["AddTask"] = "Add", ["TaskListHeading"] = "Tasks", ["SearchTasks"] = "Search tasks",
+        ["DeleteTask"] = "Delete selected", ["TaskHint"] = "Tick the plan column to include a task tomorrow. Required tasks are counted toward the 1–5 limit.",
+        ["Tomorrow"] = "Tomorrow", ["TomorrowDescription"] = "Choose required tasks first, add optional tasks when useful, then freeze the plan before the day begins.",
+        ["SavePlan"] = "Save plan", ["FreezePlan"] = "Freeze plan", ["History"] = "History", ["SearchHistory"] = "Search history",
+        ["Plan"] = "Plan", ["Done"] = "Done", ["TaskTitle"] = "Task", ["Category"] = "Category",
+        ["TodayStatus"] = "Today: {0} of {1} completed", ["PlanCount"] = "{0} planned", ["RequiredCount"] = "Required tomorrow: {0} / 5", ["Frozen"] = "Tomorrow is frozen",
+        ["TaskTitleRequired"] = "Enter a task name first.", ["TaskAdded"] = "Task added.", ["TaskDeleted"] = "Task deleted.", ["PlanSaved"] = "Tomorrow’s plan was saved.", ["SelectTask"] = "Select a task first.",
+        ["PlanFrozen"] = "Tomorrow’s plan is frozen and cannot be changed.", ["RequiredLimit"] = "Tomorrow can include at most five required tasks.", ["RequiredRange"] = "Freeze requires between one and five required tasks.",
+        ["Open"] = "Open", ["Completed"] = "Completed", ["Optional"] = "Optional",
+        ["Category.Planning"] = "Planning", ["Category.Work"] = "Work", ["Category.Health"] = "Health", ["Category.Personal"] = "Personal", ["Category.Study"] = "Study",
+        ["OpenWindow"] = "Open window", ["ExitApplication"] = "Exit"
+    };
+    private static readonly IReadOnlyDictionary<string, string> Arabic = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["ProductName"] = "العهد", ["WindowTitle"] = "العهد",
+        ["Description"] = "خطط لما يهمك، واحتفظ بسجل واضح، وجهّز الغد قبل أن يبدأ اليوم.",
+        ["LanguageButton"] = "English", ["AddHeading"] = "إضافة مهمة", ["TaskTitlePlaceholder"] = "اسم المهمة",
+        ["Required"] = "مطلوبة", ["AddTask"] = "إضافة", ["TaskListHeading"] = "المهام", ["SearchTasks"] = "بحث في المهام",
+        ["DeleteTask"] = "حذف المحددة", ["TaskHint"] = "فعّل خانة الخطة لإضافة المهمة إلى الغد. تُحسب المهام المطلوبة ضمن حد 1–5.",
+        ["Tomorrow"] = "الغد", ["TomorrowDescription"] = "اختر المهام المطلوبة أولًا، وأضف الاختيارية عند الحاجة، ثم جمّد الخطة قبل بدء اليوم.",
+        ["SavePlan"] = "حفظ الخطة", ["FreezePlan"] = "تجميد الخطة", ["History"] = "السجل", ["SearchHistory"] = "بحث في السجل",
+        ["Plan"] = "الخطة", ["Done"] = "تم", ["TaskTitle"] = "المهمة", ["Category"] = "التصنيف",
+        ["TodayStatus"] = "اليوم: أُنجز {0} من {1}", ["PlanCount"] = "{0} في الخطة", ["RequiredCount"] = "المطلوبة للغد: {0} / 5", ["Frozen"] = "خطة الغد مجمّدة",
+        ["TaskTitleRequired"] = "اكتب اسم المهمة أولًا.", ["TaskAdded"] = "أُضيفت المهمة.", ["TaskDeleted"] = "حُذفت المهمة.", ["PlanSaved"] = "حُفظت خطة الغد.", ["SelectTask"] = "اختر مهمة أولًا.",
+        ["PlanFrozen"] = "خطة الغد مجمّدة ولا يمكن تغييرها.", ["RequiredLimit"] = "يمكن أن تتضمن خطة الغد خمس مهام مطلوبة كحد أقصى.", ["RequiredRange"] = "يتطلب التجميد من مهمة مطلوبة واحدة إلى خمس.",
+        ["Open"] = "مفتوحة", ["Completed"] = "مكتملة", ["Optional"] = "اختيارية",
+        ["Category.Planning"] = "التخطيط", ["Category.Work"] = "العمل", ["Category.Health"] = "الصحة", ["Category.Personal"] = "شخصية", ["Category.Study"] = "الدراسة",
+        ["OpenWindow"] = "فتح النافذة", ["ExitApplication"] = "خروج"
+    };
     private static IReadOnlyDictionary<string, string> _strings = English;
-
-    internal static string ProductName => Get("ProductName");
-    internal static string WindowTitle => Get("WindowTitle");
-    internal static string Description => Get("Description");
-    internal static string ReachabilityHeading => Get("ReachabilityHeading");
-    internal static string ReachabilityDescription => Get("ReachabilityDescription");
-    internal static string Refresh => Get("Refresh");
-    internal static string StartListener => Get("StartListener");
-    internal static string StopListener => Get("StopListener");
-    internal static string RecordHeading => Get("RecordHeading");
-    internal static string RecordWindows => Get("RecordWindows");
-    internal static string RecordFirewall => Get("RecordFirewall");
-    internal static string RecordHost => Get("RecordHost");
-    internal static string RecordEvents => Get("RecordEvents");
-    internal static string OpenWindow => Get("OpenWindow");
-    internal static string ExitApplication => Get("ExitApplication");
-    internal static string ListenerStopped => Get("ListenerStopped");
-
     internal static bool IsRightToLeft { get; private set; }
-
-    internal static void Initialize()
-    {
-        SetLanguage("ar");
-    }
-
-    internal static void SetLanguage(string language)
-    {
-        if (language.Equals("ar", StringComparison.OrdinalIgnoreCase))
-        {
-            _strings = Arabic;
-            IsRightToLeft = true;
-        }
-        else
-        {
-            _strings = English;
-            IsRightToLeft = false;
-        }
-    }
-
-    internal static void ApplyTo(FrameworkElement element)
-    {
-        element.FlowDirection = IsRightToLeft ? System.Windows.FlowDirection.RightToLeft : System.Windows.FlowDirection.LeftToRight;
-    }
-
+    internal static string ProductName => Get("ProductName"); internal static string WindowTitle => Get("WindowTitle"); internal static string Description => Get("Description");
+    internal static string LanguageButton => Get("LanguageButton"); internal static string AddHeading => Get("AddHeading"); internal static string TaskTitlePlaceholder => Get("TaskTitlePlaceholder"); internal static string Required => Get("Required"); internal static string AddTask => Get("AddTask"); internal static string TaskListHeading => Get("TaskListHeading"); internal static string SearchTasks => Get("SearchTasks"); internal static string DeleteTask => Get("DeleteTask"); internal static string TaskHint => Get("TaskHint"); internal static string Tomorrow => Get("Tomorrow"); internal static string TomorrowDescription => Get("TomorrowDescription"); internal static string SavePlan => Get("SavePlan"); internal static string FreezePlan => Get("FreezePlan"); internal static string History => Get("History"); internal static string SearchHistory => Get("SearchHistory"); internal static string Plan => Get("Plan"); internal static string Done => Get("Done"); internal static string TaskTitle => Get("TaskTitle"); internal static string Category => Get("Category"); internal static string TaskTitleRequired => Get("TaskTitleRequired"); internal static string TaskAdded => Get("TaskAdded"); internal static string TaskDeleted => Get("TaskDeleted"); internal static string PlanSaved => Get("PlanSaved"); internal static string SelectTask => Get("SelectTask"); internal static string PlanFrozen => Get("PlanFrozen"); internal static string RequiredLimit => Get("RequiredLimit"); internal static string RequiredRange => Get("RequiredRange"); internal static string Open => Get("Open"); internal static string Completed => Get("Completed"); internal static string Optional => Get("Optional");
+    internal static string TodayStatus => Get("TodayStatus"); internal static string PlanCount => Get("PlanCount"); internal static string RequiredCount => Get("RequiredCount"); internal static string Frozen => Get("Frozen");
+    internal static string OpenWindow => Get("OpenWindow"); internal static string ExitApplication => Get("ExitApplication");
+    internal static IReadOnlyList<string> Categories => Keys.Select(CategoryName).ToArray(); internal static IReadOnlyList<string> CategoryKeys => Keys;
+    internal static void Initialize() => SetLanguage("ar");
+    internal static void SetLanguage(string language) { IsRightToLeft = language.Equals("ar", StringComparison.OrdinalIgnoreCase); _strings = IsRightToLeft ? Arabic : English; }
+    internal static void ApplyTo(FrameworkElement element) => element.FlowDirection = IsRightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+    internal static string CategoryName(string key) => Get($"Category.{key}");
+    internal static string CategoryKey(string localized) => Keys.FirstOrDefault(k => string.Equals(CategoryName(k), localized, StringComparison.CurrentCultureIgnoreCase)) ?? localized;
     private static string Get(string key) => _strings.TryGetValue(key, out var value) ? value : key;
 }

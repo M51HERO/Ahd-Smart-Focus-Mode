@@ -52,6 +52,7 @@ internal static class RuntimeSmokeCheck
                 "application_identity", "The running application assembly is Covenant.", checks);
             Require(AppLocalization.IsRightToLeft && AppLocalization.ProductName == "العهد",
                 "default_language", "A fresh application starts in Arabic.", checks);
+            CheckTaskStore(checks);
 
             await CheckWindowAsync(application, "ar", "العهد", System.Windows.FlowDirection.RightToLeft, checks);
             AppLocalization.SetLanguage("en");
@@ -75,6 +76,55 @@ internal static class RuntimeSmokeCheck
         }
 
         return WriteReport(outputPath, startedAt, checks, passed) && passed ? 0 : 1;
+    }
+
+    private static void CheckTaskStore(ConcurrentQueue<CheckResult> checks)
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "covenant-smoke-" + Guid.NewGuid().ToString("N"));
+        var database = Path.Combine(folder, "tasks.db");
+        try
+        {
+            var day = DateOnly.FromDateTime(DateTime.Now).AddDays(2);
+            var store = new TaskStore(database);
+            var required = store.AddTask("Smoke required", "Work", true);
+            var optional = store.AddTask("Smoke optional", "Personal", false);
+            required.IsCompleted = true;
+            store.UpdateTask(required);
+            store.SaveTomorrowPlan(day, [required.Id, optional.Id], freeze: false);
+
+            var reloadedStore = new TaskStore(database);
+            var reloadedTasks = reloadedStore.LoadTasks();
+            var persistedRequired = reloadedTasks.SingleOrDefault(task => task.Id == required.Id);
+            var savedPlan = reloadedStore.LoadTomorrowPlan(day);
+            Require(persistedRequired is { IsRequired: true, IsCompleted: true } && persistedRequired.Category == "Work",
+                "task_store_persistence", "Required/category/completion state survived reopening the SQLite store.", checks);
+            Require(!savedPlan.IsFrozen && savedPlan.TaskIds.SetEquals([required.Id, optional.Id]),
+                "tomorrow_plan_persistence", "The editable tomorrow plan survived reopening the SQLite store.", checks);
+
+            reloadedStore.SaveTomorrowPlan(day, [optional.Id], freeze: true);
+            reloadedStore.SaveTomorrowPlan(day, [required.Id], freeze: false);
+            var frozenPlan = reloadedStore.LoadTomorrowPlan(day);
+            Require(frozenPlan.IsFrozen && frozenPlan.TaskIds.SetEquals([required.Id, optional.Id]),
+                "tomorrow_plan_freeze", "Freezing the plan persisted and later saves could not change its selected tasks.", checks);
+            var history = reloadedStore.SearchHistory("Smoke");
+            Require(history.Any(line => line.Contains("created", StringComparison.Ordinal)) &&
+                    history.Any(line => line.Contains("completed", StringComparison.Ordinal)) &&
+                    reloadedStore.SearchHistory("plan_frozen").Count > 0,
+                "task_history_search", "Task creation, completion, and plan freeze events are searchable in history.", checks);
+
+            var cascadeDay = day.AddDays(1);
+            var disposable = reloadedStore.AddTask("Cascade probe", "Personal", false);
+            reloadedStore.SaveTomorrowPlan(cascadeDay, [disposable.Id], freeze: false);
+            reloadedStore.DeleteTask(disposable);
+            Require(!reloadedStore.LoadTomorrowPlan(cascadeDay).TaskIds.Contains(disposable.Id),
+                "task_plan_foreign_key_cascade", "Deleting a task removed its planned item through SQLite foreign-key cascade.", checks);
+        }
+        finally
+        {
+            try { if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
     }
 
     private static async Task CheckWindowAsync(
@@ -101,16 +151,16 @@ internal static class RuntimeSmokeCheck
                     productName.ActualHeight > 0 && productName.FlowDirection == direction,
                 $"{language}_product_name", "The visible product heading matches the selected language and direction.", checks);
             Require(Element<Controls.TextBlock>(window, "DescriptionText").Text == AppLocalization.Description &&
-                    Element<Controls.TextBlock>(window, "ReachabilityHeadingText").Text == AppLocalization.ReachabilityHeading,
-                $"{language}_localized_content", "The main description and section heading are localized.", checks);
-            Require(Element<Controls.Button>(window, "RefreshButton").Content?.ToString() == AppLocalization.Refresh &&
-                    Element<Controls.Button>(window, "StartButton").Content?.ToString() == AppLocalization.StartListener &&
-                    Element<Controls.Button>(window, "StopButton").Content?.ToString() == AppLocalization.StopListener,
-                $"{language}_localized_actions", "The main action buttons are present and localized.", checks);
-            Require(!Element<Controls.Button>(window, "StopButton").IsEnabled &&
-                    !string.IsNullOrWhiteSpace(Element<Controls.TextBlock>(window, "StatusText").Text) &&
-                    Element<Controls.ComboBox>(window, "InterfaceSelector").IsLoaded,
-                $"{language}_initial_state", "The interface selector and initial listener state are loaded.", checks);
+                    Element<Controls.TextBlock>(window, "TaskListHeadingText").Text == AppLocalization.TaskListHeading,
+                $"{language}_localized_content", "The task description and heading are localized.", checks);
+            Require(Element<Controls.Button>(window, "AddTaskButton").Content?.ToString() == AppLocalization.AddTask &&
+                    Element<Controls.Button>(window, "SavePlanButton").Content?.ToString() == AppLocalization.SavePlan &&
+                    Element<Controls.Button>(window, "FreezePlanButton").Content?.ToString() == AppLocalization.FreezePlan,
+                $"{language}_localized_actions", "Task and plan actions are present and localized.", checks);
+            Require(Element<Controls.ListView>(window, "TaskList").IsLoaded &&
+                    Element<Controls.TextBox>(window, "SearchInput").IsLoaded &&
+                    !string.IsNullOrWhiteSpace(Element<Controls.TextBlock>(window, "StatusText").Text),
+                $"{language}_initial_state", "The task list, search field, and status are loaded.", checks);
         }
         finally
         {

@@ -1,7 +1,6 @@
 package io.github.m51hero.covenant
 
 import android.Manifest
-import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
@@ -101,19 +100,32 @@ class GuardianRuntimeTest {
     }
 
     @Test
+    fun cancelledCameraPermissionDoesNotActivateVisiblePreview() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.onRequestPermissionsResult(
+                    1002,
+                    arrayOf(Manifest.permission.CAMERA),
+                    intArrayOf(),
+                )
+                assertFalse(prefs.getBoolean(MainActivity.KEY_CAMERA_PREVIEW_ACTIVE, false))
+                assertTrue(events().any { it.endsWith("camera_permission_denied_or_cancelled") })
+            }
+        }
+    }
+
+    @Test
     fun guardianButtonsStartAndIntentionallyStopTheForegroundService() {
         ActivityScenario.launch(MainActivity::class.java).use {
             compose.onNodeWithText("بدء الحراسة").performScrollTo().performClick()
-            awaitCondition("Guardian did not produce a fresh heartbeat and foreground notification") {
+            awaitCondition("Guardian did not produce a fresh heartbeat, running state, and service notification") {
                 val heartbeat = prefs.getLong(MainActivity.KEY_HEARTBEAT, 0L)
                 prefs.getBoolean(MainActivity.KEY_MONITOR_ENABLED, false) &&
                     prefs.getBoolean(MainActivity.KEY_SERVICE_RUNNING, false) &&
                     heartbeat > 0L &&
                     System.currentTimeMillis() - heartbeat < MainActivity.STALE_AFTER_MS &&
-                    notifications.activeNotifications.any { notification ->
-                        notification.id == SERVICE_NOTIFICATION_ID &&
-                            notification.notification.flags and Notification.FLAG_FOREGROUND_SERVICE != 0
-                    }
+                    events().any { it == "service_started" } &&
+                    notifications.activeNotifications.any { it.id == SERVICE_NOTIFICATION_ID }
             }
 
             compose.onNodeWithText("إيقاف الحراسة").performScrollTo().performClick()

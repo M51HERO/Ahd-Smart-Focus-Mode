@@ -8,6 +8,7 @@ REQUIRED_TESTS = {
     "mainActivityLaunchesWithAnAttachedContext",
     "mainActivityRecreatesAndLoadsPersistedHeartbeat",
     "cancelledPermissionResultDoesNotStartGuardian",
+    "cancelledCameraPermissionDoesNotActivateVisiblePreview",
     "freshHeartbeatKeepsGuardianRunningWithoutAStaleAlert",
     "staleHeartbeatMarksGuardianStoppedAndPostsAnAlert",
     "repeatedStaleChecksAreIdempotentForTheSameHeartbeat",
