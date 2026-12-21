@@ -143,11 +143,11 @@ class GuardianRuntimeTest {
             )
 
             compose.onNodeWithText("إيقاف الحراسة").performScrollTo().performClick()
-            awaitCondition("Guardian did not stop and disable heartbeat monitoring") {
+            awaitCondition("Guardian did not stop and disable heartbeat monitoring", condition = {
                 !prefs.getBoolean(MainActivity.KEY_MONITOR_ENABLED, true) &&
                     !prefs.getBoolean(MainActivity.KEY_SERVICE_RUNNING, true) &&
                     notifications.activeNotifications.none { it.id == SERVICE_NOTIFICATION_ID }
-            }
+            })
             assertTrue(events().any { it.endsWith("service_stop_requested") })
             assertFalse(HeartbeatMonitorWorker.checkForStaleHeartbeat(context))
         }
