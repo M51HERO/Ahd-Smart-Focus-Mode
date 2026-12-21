@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="The Covenant" Width="1040" Height="720" MinWidth="820" MinHeight="560"
         WindowStartupLocation="CenterScreen" FlowDirection="LeftToRight"
-        Loaded="Window_Loaded" Closing="Window_Closing">
+        Loaded="Window_Loaded">
     <Grid Margin="24">
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <DockPanel Grid.Row="0" LastChildFill="False">

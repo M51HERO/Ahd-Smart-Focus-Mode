@@ -13,7 +13,6 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<CovenantTask> _visibleTasks = new();
     private readonly DateOnly _tomorrow = DateOnly.FromDateTime(DateTime.Now).AddDays(1);
     private bool _tomorrowFrozen;
-    private bool _isClosing;
 
     public ObservableCollection<CovenantTask> VisibleTasks => _visibleTasks;
 
@@ -75,8 +74,6 @@ public partial class MainWindow : Window
         UpdatePlanState();
     }
 
-    private void Window_Closing(object? sender, CancelEventArgs e) => _isClosing = true;
-
     private void LanguageButton_Click(object sender, RoutedEventArgs e)
     {
         AppLocalization.SetLanguage(AppLocalization.IsRightToLeft ? "en" : "ar");
@@ -132,7 +129,7 @@ public partial class MainWindow : Window
 
     private void TaskCompleted_Changed(object sender, RoutedEventArgs e)
     {
-        if (sender is CheckBox { DataContext: CovenantTask task })
+        if (sender is System.Windows.Controls.CheckBox { DataContext: CovenantTask task })
         {
             _store.UpdateTask(task);
             RefreshTasks();
@@ -143,7 +140,7 @@ public partial class MainWindow : Window
 
     private void PlanCheckBox_Changed(object sender, RoutedEventArgs e)
     {
-        if (sender is not CheckBox { DataContext: CovenantTask task }) return;
+        if (sender is not System.Windows.Controls.CheckBox { DataContext: CovenantTask task }) return;
         if (_tomorrowFrozen)
         {
             task.IsPlanned = !task.IsPlanned;

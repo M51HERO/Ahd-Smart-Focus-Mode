@@ -48,7 +48,7 @@ internal static class AppLocalization
     internal static IReadOnlyList<string> Categories => Keys.Select(CategoryName).ToArray(); internal static IReadOnlyList<string> CategoryKeys => Keys;
     internal static void Initialize() => SetLanguage("ar");
     internal static void SetLanguage(string language) { IsRightToLeft = language.Equals("ar", StringComparison.OrdinalIgnoreCase); _strings = IsRightToLeft ? Arabic : English; }
-    internal static void ApplyTo(FrameworkElement element) => element.FlowDirection = IsRightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+    internal static void ApplyTo(FrameworkElement element) => element.FlowDirection = IsRightToLeft ? System.Windows.FlowDirection.RightToLeft : System.Windows.FlowDirection.LeftToRight;
     internal static string CategoryName(string key) => Get($"Category.{key}");
     internal static string CategoryKey(string localized) => Keys.FirstOrDefault(k => string.Equals(CategoryName(k), localized, StringComparison.CurrentCultureIgnoreCase)) ?? localized;
     private static string Get(string key) => _strings.TryGetValue(key, out var value) ? value : key;
