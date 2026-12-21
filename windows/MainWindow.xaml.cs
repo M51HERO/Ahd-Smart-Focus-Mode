@@ -3,6 +3,8 @@ using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
+using System.Runtime.InteropServices;
 
 namespace Covenant;
 
@@ -14,6 +16,8 @@ public partial class MainWindow : Window
     private readonly DateOnly _tomorrow = DateOnly.FromDateTime(DateTime.Now).AddDays(1);
     private bool _tomorrowFrozen;
     private bool _resettingInvalidCompletion;
+    private HwndSource? _hotkeySource;
+    private bool _globalShortcutRegistered;
 
     public ObservableCollection<CovenantTask> VisibleTasks => _visibleTasks;
 
@@ -52,6 +56,8 @@ public partial class MainWindow : Window
         TitleColumn.Header = AppLocalization.TaskTitle;
         CategoryColumn.Header = AppLocalization.Category;
         RequiredColumn.Header = AppLocalization.Required;
+        StartupCheckBox.Content = AppLocalization.StartWithWindows;
+        StartupCheckBox.IsChecked = StartupRegistration.IsEnabled;
         CategorySelector.ItemsSource = AppLocalization.Categories;
         if (CategorySelector.SelectedIndex < 0) CategorySelector.SelectedIndex = 0;
         RefreshLocalizedTaskLabels();
@@ -76,13 +82,81 @@ public partial class MainWindow : Window
         UpdatePlanState();
     }
 
+    private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        if (Application.Current is App app && !app.IsShuttingDown)
+        {
+            e.Cancel = true;
+            Hide();
+        }
+    }
+
+    internal void RegisterGlobalQuickEntryShortcut()
+    {
+        if (_globalShortcutRegistered) return;
+        var handle = new WindowInteropHelper(this).Handle;
+        _hotkeySource = HwndSource.FromHwnd(handle);
+        _hotkeySource?.AddHook(GlobalHotkeyHook);
+        _globalShortcutRegistered = RegisterHotKey(handle, HotkeyId, ModControl | ModShift, VirtualKeySpace);
+        if (!_globalShortcutRegistered) SetStatus(AppLocalization.QuickEntryShortcutUnavailable);
+    }
+
+    internal void UnregisterGlobalQuickEntryShortcut()
+    {
+        if (_globalShortcutRegistered) UnregisterHotKey(new WindowInteropHelper(this).Handle, HotkeyId);
+        _globalShortcutRegistered = false;
+        _hotkeySource?.RemoveHook(GlobalHotkeyHook);
+        _hotkeySource = null;
+    }
+
+    private IntPtr GlobalHotkeyHook(IntPtr handle, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (message == WmHotkey && wParam == (IntPtr)HotkeyId)
+        {
+            ShowQuickEntry();
+            handled = true;
+        }
+        return IntPtr.Zero;
+    }
+
+    internal void ShowQuickEntry()
+    {
+        var quickEntry = new QuickEntryWindow(AddQuickTask);
+        quickEntry.Show();
+        quickEntry.Activate();
+    }
+
+    private void AddQuickTask(string title)
+    {
+        var task = _store.AddTask(title, "Personal", false);
+        task.PropertyChanged += Task_PropertyChanged;
+        _allTasks.Insert(0, task);
+        RefreshTasks();
+        RefreshHistory();
+        SetStatus(AppLocalization.TaskAdded);
+    }
+
+    private void StartupCheckBox_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            StartupRegistration.SetEnabled(StartupCheckBox.IsChecked == true);
+            SetStatus(AppLocalization.StartupSettingSaved);
+        }
+        catch (Exception error) when (error is UnauthorizedAccessException or IOException or InvalidOperationException)
+        {
+            StartupCheckBox.IsChecked = StartupRegistration.IsEnabled;
+            SetStatus(AppLocalization.StartupSettingFailed);
+        }
+    }
+
     private void LanguageButton_Click(object sender, RoutedEventArgs e)
     {
         AppLocalization.SetLanguage(AppLocalization.IsRightToLeft ? "en" : "ar");
         ApplyLocalization();
         RefreshTasks();
         RefreshHistory();
-        if (System.Windows.Application.Current is App app) app.UpdateTrayStatus(StatusText.Text);
+        if (System.Windows.Application.Current is App app) app.RefreshTrayLanguage();
     }
 
     private void AddTask_Click(object sender, RoutedEventArgs e)
@@ -331,4 +405,16 @@ public partial class MainWindow : Window
             value is true ? AppLocalization.Required : AppLocalization.Optional;
         public object ConvertBack(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) => throw new NotSupportedException();
     }
+
+    private const int HotkeyId = 0xC071;
+    private const int WmHotkey = 0x0312;
+    private const uint ModControl = 0x0002;
+    private const uint ModShift = 0x0004;
+    private const uint VirtualKeySpace = 0x20;
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint modifiers, uint virtualKey);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
 }

@@ -173,12 +173,35 @@ internal static class RuntimeSmokeCheck
             Require(Element<Controls.Button>(window, "AddTaskButton").Content?.ToString() == AppLocalization.AddTask &&
                     Element<Controls.Button>(window, "AddSubtaskButton").Content?.ToString() == AppLocalization.AddSubtask &&
                     Element<Controls.Button>(window, "SavePlanButton").Content?.ToString() == AppLocalization.SavePlan &&
-                    Element<Controls.Button>(window, "FreezePlanButton").Content?.ToString() == AppLocalization.FreezePlan,
+                    Element<Controls.Button>(window, "FreezePlanButton").Content?.ToString() == AppLocalization.FreezePlan &&
+                    Element<Controls.CheckBox>(window, "StartupCheckBox").Content?.ToString() == AppLocalization.StartWithWindows,
                 $"{language}_localized_actions", "Task and plan actions are present and localized.", checks);
             Require(Element<Controls.ListView>(window, "TaskList").IsLoaded &&
                     Element<Controls.TextBox>(window, "SearchInput").IsLoaded &&
                     !string.IsNullOrWhiteSpace(Element<Controls.TextBlock>(window, "StatusText").Text),
                 $"{language}_initial_state", "The task list, search field, and status are loaded.", checks);
+            await CheckQuickEntryWindowAsync(language, checks);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    private static async Task CheckQuickEntryWindowAsync(string language, ConcurrentQueue<CheckResult> checks)
+    {
+        var rendered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var window = new QuickEntryWindow(_ => { });
+        window.ContentRendered += (_, _) => rendered.TrySetResult(true);
+        try
+        {
+            window.Show();
+            await rendered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            var input = Element<Controls.TextBox>(window, "TaskInput");
+            var save = Element<Controls.Button>(window, "SaveButton");
+            Require(window.IsVisible && window.Title == AppLocalization.QuickEntry && input.IsLoaded &&
+                    save.Content?.ToString() == AppLocalization.AddTask,
+                $"{language}_quick_entry_window", "The quick-entry window is visible and its input and save action are localized.", checks);
         }
         finally
         {

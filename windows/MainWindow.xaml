@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="The Covenant" Width="1040" Height="720" MinWidth="820" MinHeight="560"
         WindowStartupLocation="CenterScreen" FlowDirection="LeftToRight"
-        Loaded="Window_Loaded">
+        Loaded="Window_Loaded" Closing="Window_Closing">
     <Grid Margin="24">
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <DockPanel Grid.Row="0" LastChildFill="False">
@@ -34,6 +34,6 @@
             <StackPanel Grid.Column="1"><GroupBox x:Name="TomorrowGroup" Margin="0,0,0,14"><StackPanel Margin="12"><TextBlock x:Name="TomorrowHeadingText" FontSize="18" FontWeight="SemiBold"/><TextBlock x:Name="TomorrowDescriptionText" Margin="0,5,0,10" TextWrapping="Wrap"/><TextBlock x:Name="RequiredCountText" Margin="0,0,0,8"/><StackPanel Orientation="Horizontal"><Button x:Name="SavePlanButton" Padding="10,6" Margin="0,0,7,0" Click="SavePlan_Click"/><Button x:Name="FreezePlanButton" Padding="10,6" Click="FreezePlan_Click"/></StackPanel></StackPanel></GroupBox>
                 <GroupBox x:Name="HistoryGroup"><DockPanel Margin="12"><TextBox x:Name="HistorySearchInput" DockPanel.Dock="Top" Padding="7" Margin="0,7,0,8" TextChanged="HistorySearch_TextChanged"/><ListBox x:Name="HistoryList"/></DockPanel></GroupBox></StackPanel>
         </Grid>
-        <TextBlock Grid.Row="3" x:Name="StatusText" Margin="0,12,0,0" TextWrapping="Wrap"/>
+        <StackPanel Grid.Row="3" Margin="0,12,0,0"><CheckBox x:Name="StartupCheckBox" Click="StartupCheckBox_Click"/><TextBlock x:Name="StatusText" Margin="0,5,0,0" TextWrapping="Wrap"/></StackPanel>
     </Grid>
 </Window>

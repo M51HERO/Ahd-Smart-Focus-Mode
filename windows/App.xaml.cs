@@ -9,6 +9,9 @@ public partial class App : System.Windows.Application
 {
     private Forms.NotifyIcon? _trayIcon;
     private Forms.ToolStripMenuItem? _openMenuItem;
+    private Forms.ToolStripMenuItem? _quickEntryMenuItem;
+    private Forms.ToolStripMenuItem? _exitMenuItem;
+    internal bool IsShuttingDown { get; private set; }
 
     private async void Application_Startup(object sender, StartupEventArgs e)
     {
@@ -28,9 +31,11 @@ public partial class App : System.Windows.Application
             return;
         }
 
+        ShutdownMode = ShutdownMode.OnExplicitShutdown;
         var window = new MainWindow();
         MainWindow = window;
         InitializeTrayIcon(window);
+        window.SourceInitialized += (_, _) => window.RegisterGlobalQuickEntryShortcut();
         window.Show();
     }
 
@@ -38,15 +43,18 @@ public partial class App : System.Windows.Application
     {
         _openMenuItem = new Forms.ToolStripMenuItem(AppLocalization.OpenWindow);
         _openMenuItem.Click += (_, _) => ShowMainWindow(window);
+        _quickEntryMenuItem = new Forms.ToolStripMenuItem(AppLocalization.QuickEntry);
+        _quickEntryMenuItem.Click += (_, _) => window.ShowQuickEntry();
 
-        var exitMenuItem = new Forms.ToolStripMenuItem(AppLocalization.ExitApplication);
-        exitMenuItem.Click += (_, _) => Shutdown();
+        _exitMenuItem = new Forms.ToolStripMenuItem(AppLocalization.ExitApplication);
+        _exitMenuItem.Click += (_, _) => RequestExit();
 
         var menu = new Forms.ContextMenuStrip();
         menu.RightToLeft = AppLocalization.IsRightToLeft ? Forms.RightToLeft.Yes : Forms.RightToLeft.No;
         menu.Items.Add(_openMenuItem);
+        menu.Items.Add(_quickEntryMenuItem);
         menu.Items.Add(new Forms.ToolStripSeparator());
-        menu.Items.Add(exitMenuItem);
+        menu.Items.Add(_exitMenuItem);
 
         _trayIcon = new Forms.NotifyIcon
         {
@@ -56,6 +64,12 @@ public partial class App : System.Windows.Application
             Visible = true
         };
         _trayIcon.DoubleClick += (_, _) => ShowMainWindow(window);
+    }
+
+    internal void RequestExit()
+    {
+        IsShuttingDown = true;
+        Shutdown();
     }
 
     internal void UpdateTrayStatus(string status)
@@ -69,6 +83,16 @@ public partial class App : System.Windows.Application
             ? AppLocalization.ProductName
             : $"{AppLocalization.ProductName}: {status}";
         _trayIcon.Text = text.Length <= 63 ? text : text[..63];
+    }
+
+    internal void RefreshTrayLanguage()
+    {
+        if (_trayIcon is null) return;
+        _trayIcon.ContextMenuStrip!.RightToLeft = AppLocalization.IsRightToLeft ? Forms.RightToLeft.Yes : Forms.RightToLeft.No;
+        if (_openMenuItem is not null) _openMenuItem.Text = AppLocalization.OpenWindow;
+        if (_quickEntryMenuItem is not null) _quickEntryMenuItem.Text = AppLocalization.QuickEntry;
+        if (_exitMenuItem is not null) _exitMenuItem.Text = AppLocalization.ExitApplication;
+        UpdateTrayStatus(string.Empty);
     }
 
     private static void ShowMainWindow(MainWindow window)
@@ -88,6 +112,7 @@ public partial class App : System.Windows.Application
 
     private void Application_Exit(object sender, ExitEventArgs e)
     {
+        if (MainWindow is MainWindow window) window.UnregisterGlobalQuickEntryShortcut();
         _trayIcon?.Dispose();
         _trayIcon = null;
     }
