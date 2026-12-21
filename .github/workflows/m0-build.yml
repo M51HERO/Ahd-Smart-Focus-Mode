@@ -38,7 +38,7 @@ jobs:
   android-runtime:
     name: Android runtime API ${{ matrix.api }}
     needs: android
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -71,6 +71,7 @@ jobs:
           arch: x86_64
           target: google_apis
           profile: pixel_2
+          cores: 4
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
           disable-animations: true
           script: bash .github/scripts/run_android_tests.sh
