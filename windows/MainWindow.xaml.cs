@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -84,7 +85,7 @@ public partial class MainWindow : Window
 
     private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
-        if (Application.Current is App app && !app.IsShuttingDown)
+        if (System.Windows.Application.Current is App app && !app.IsShuttingDown)
         {
             e.Cancel = true;
             Hide();

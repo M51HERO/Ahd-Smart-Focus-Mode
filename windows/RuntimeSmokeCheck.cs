@@ -231,7 +231,7 @@ internal static class RuntimeSmokeCheck
             "legacy_task_parent_migration", "An existing task database opens unchanged, then stores a subtask relationship.", checks);
     }
 
-    private static T Element<T>(MainWindow window, string name) where T : FrameworkElement
+    private static T Element<T>(FrameworkElement window, string name) where T : FrameworkElement
         => window.FindName(name) as T ?? throw new InvalidOperationException($"Missing WPF element: {name}.");
 
     private static void Require(bool condition, string name, string detail, ConcurrentQueue<CheckResult> checks)
