@@ -120,15 +120,27 @@ class GuardianRuntimeTest {
     fun guardianButtonsStartAndIntentionallyStopTheForegroundService() {
         ActivityScenario.launch(MainActivity::class.java).use {
             compose.onNodeWithText("بدء الحراسة").performScrollTo().performClick()
-            awaitCondition("Guardian did not produce a fresh heartbeat, running state, and service notification") {
-                val heartbeat = prefs.getLong(MainActivity.KEY_HEARTBEAT, 0L)
-                prefs.getBoolean(MainActivity.KEY_MONITOR_ENABLED, false) &&
-                    prefs.getBoolean(MainActivity.KEY_SERVICE_RUNNING, false) &&
-                    heartbeat > 0L &&
-                    System.currentTimeMillis() - heartbeat < MainActivity.STALE_AFTER_MS &&
-                    events().any { it == "service_started" } &&
-                    notifications.activeNotifications.any { it.id == SERVICE_NOTIFICATION_ID }
-            }
+            awaitCondition(
+                "Guardian did not produce a fresh heartbeat, running state, and service notification",
+                condition = {
+                    val heartbeat = prefs.getLong(MainActivity.KEY_HEARTBEAT, 0L)
+                    prefs.getBoolean(MainActivity.KEY_MONITOR_ENABLED, false) &&
+                        prefs.getBoolean(MainActivity.KEY_SERVICE_RUNNING, false) &&
+                        heartbeat > 0L &&
+                        System.currentTimeMillis() - heartbeat < MainActivity.STALE_AFTER_MS &&
+                        events().any { it == "service_started" } &&
+                        notifications.activeNotifications.any { it.id == SERVICE_NOTIFICATION_ID }
+                },
+                failureDetails = {
+                    val heartbeat = prefs.getLong(MainActivity.KEY_HEARTBEAT, 0L)
+                    "monitor=" + prefs.getBoolean(MainActivity.KEY_MONITOR_ENABLED, false) +
+                        ", running=" + prefs.getBoolean(MainActivity.KEY_SERVICE_RUNNING, false) +
+                        ", heartbeat=" + heartbeat +
+                        ", heartbeatAgeMs=" + (if (heartbeat > 0L) System.currentTimeMillis() - heartbeat else "unknown") +
+                        ", serviceStarted=" + events().any { it == "service_started" } +
+                        ", activeNotificationIds=" + runCatching { notifications.activeNotifications.map { it.id } }.getOrElse { listOf(-1) }
+                },
+            )
 
             compose.onNodeWithText("إيقاف الحراسة").performScrollTo().performClick()
             awaitCondition("Guardian did not stop and disable heartbeat monitoring") {
@@ -204,13 +216,13 @@ class GuardianRuntimeTest {
 
     private fun awaitStaleNotification() = awaitNotificationPresence(expected = true)
 
-    private fun awaitCondition(message: String, condition: () -> Boolean) {
+    private fun awaitCondition(message: String, condition: () -> Boolean, failureDetails: () -> String = { "" }) {
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
         while (System.nanoTime() < deadline) {
             if (condition()) return
             Thread.sleep(25)
         }
-        assertTrue(message, condition())
+        assertTrue(message + "; " + failureDetails(), condition())
     }
 
     private fun awaitNotificationPresence(expected: Boolean) {
