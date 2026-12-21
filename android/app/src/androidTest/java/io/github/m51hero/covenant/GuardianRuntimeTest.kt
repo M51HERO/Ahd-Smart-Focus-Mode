@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -118,6 +119,11 @@ class GuardianRuntimeTest {
 
     @Test
     fun guardianButtonsStartAndIntentionallyStopTheForegroundService() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            assertEquals(PackageManager.PERMISSION_GRANTED, context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS))
+        }
+        assertTrue("App notifications are disabled before starting the guardian", notifications.areNotificationsEnabled())
+
         ActivityScenario.launch(MainActivity::class.java).use {
             compose.onNodeWithText("بدء الحراسة").performScrollTo().performClick()
             awaitCondition(
@@ -138,7 +144,20 @@ class GuardianRuntimeTest {
                         ", heartbeat=" + heartbeat +
                         ", heartbeatAgeMs=" + (if (heartbeat > 0L) System.currentTimeMillis() - heartbeat else "unknown") +
                         ", serviceStarted=" + events().any { it == "service_started" } +
-                        ", activeNotificationIds=" + runCatching { notifications.activeNotifications.map { it.id } }.getOrElse { listOf(-1) }
+                        ", events=" + events().joinToString("|") +
+                        ", postNotificationsPermission=" + (if (Build.VERSION.SDK_INT >= 33) {
+                            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                        } else {
+                            "not-applicable"
+                        }) +
+                        ", notificationsEnabled=" + notifications.areNotificationsEnabled() +
+                        ", serviceChannelExists=" + runCatching { notifications.getNotificationChannel("covenant_service") != null }.getOrDefault(false) +
+                        ", serviceChannelImportance=" + runCatching { notifications.getNotificationChannel("covenant_service")?.importance }.getOrNull() +
+                        ", activeNotifications=" + runCatching {
+                            notifications.activeNotifications.map { notification ->
+                                notification.id.toString() + "/" + notification.tag + "/" + notification.notification.channelId
+                            }
+                        }.getOrElse { error -> listOf("error:" + error.javaClass.simpleName) }
                 },
             )
 
