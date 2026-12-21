@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -108,9 +109,10 @@ class GuardianRuntimeTest {
                     arrayOf(Manifest.permission.CAMERA),
                     intArrayOf(),
                 )
-                assertFalse(prefs.getBoolean(MainActivity.KEY_CAMERA_PREVIEW_ACTIVE, false))
                 assertTrue(events().any { it.endsWith("camera_permission_denied_or_cancelled") })
             }
+            compose.onNodeWithText("تشغيل الكاميرا المرئية").assertIsDisplayed()
+            compose.onNodeWithText("إيقاف الكاميرا المرئية").assertDoesNotExist()
         }
     }
 
