@@ -5,7 +5,7 @@ using System.Runtime.CompilerServices;
 
 namespace Covenant;
 
-internal sealed class CovenantTask : INotifyPropertyChanged
+public sealed class CovenantTask : INotifyPropertyChanged
 {
     private bool _isCompleted;
     private bool _isPlanned;
