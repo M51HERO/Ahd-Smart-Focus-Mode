@@ -15,6 +15,7 @@ public sealed class CovenantTask : INotifyPropertyChanged
     public string Title { get; set; } = string.Empty;
     public string Category { get; set; } = "Personal";
     public bool IsRequired { get; set; }
+    public int? ParentTaskId { get; init; }
     public DateTimeOffset CreatedAt { get; init; }
     public DateTimeOffset? CompletedAt { get; internal set; }
 
@@ -43,6 +44,9 @@ public sealed class CovenantTask : INotifyPropertyChanged
     }
 
     public string CompletedLabel => IsCompleted ? AppLocalization.Completed : AppLocalization.Open;
+    public bool IsSubtask => ParentTaskId.HasValue;
+    public bool IsRootTask => !ParentTaskId.HasValue;
+    public string DisplayTitle => IsSubtask ? $"↳ {Title}" : Title;
 
     public event PropertyChangedEventHandler? PropertyChanged;
     private void OnPropertyChanged([CallerMemberName] string? name = null) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
@@ -74,7 +78,8 @@ internal sealed class TaskStore
                 IsRequired INTEGER NOT NULL DEFAULT 0,
                 IsCompleted INTEGER NOT NULL DEFAULT 0,
                 CreatedAt TEXT NOT NULL,
-                CompletedAt TEXT NULL
+                CompletedAt TEXT NULL,
+                ParentTaskId INTEGER NULL REFERENCES Tasks(Id) ON DELETE CASCADE
             );
             CREATE TABLE IF NOT EXISTS DailyPlans (
                 Day TEXT PRIMARY KEY,
@@ -97,13 +102,18 @@ internal sealed class TaskStore
             );
             """;
         command.ExecuteNonQuery();
+        EnsureParentTaskColumn();
+        using var indexConnection = Open();
+        using var index = indexConnection.CreateCommand();
+        index.CommandText = "CREATE INDEX IF NOT EXISTS IX_Tasks_ParentTaskId ON Tasks(ParentTaskId)";
+        index.ExecuteNonQuery();
     }
 
     internal ObservableCollection<CovenantTask> LoadTasks()
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT Id, Title, Category, IsRequired, IsCompleted, CreatedAt, CompletedAt FROM Tasks ORDER BY IsCompleted, CreatedAt DESC, Id DESC";
+        command.CommandText = "SELECT Id, Title, Category, IsRequired, IsCompleted, CreatedAt, CompletedAt, ParentTaskId FROM Tasks ORDER BY IsCompleted, CreatedAt DESC, Id DESC";
         using var reader = command.ExecuteReader();
         var tasks = new ObservableCollection<CovenantTask>();
         while (reader.Read())
@@ -116,7 +126,8 @@ internal sealed class TaskStore
                 IsRequired = reader.GetInt64(3) != 0,
                 IsCompleted = reader.GetInt64(4) != 0,
                 CreatedAt = DateTimeOffset.Parse(reader.GetString(5)),
-                CompletedAt = reader.IsDBNull(6) ? null : DateTimeOffset.Parse(reader.GetString(6))
+                CompletedAt = reader.IsDBNull(6) ? null : DateTimeOffset.Parse(reader.GetString(6)),
+                ParentTaskId = reader.IsDBNull(7) ? null : reader.GetInt32(7)
             });
         }
         return tasks;
@@ -135,6 +146,54 @@ internal sealed class TaskStore
         var id = Convert.ToInt32(command.ExecuteScalar());
         AddHistory(connection, id, "created", title);
         return new CovenantTask { Id = id, Title = title, Category = category, IsRequired = required, CreatedAt = created };
+    }
+
+    internal CovenantTask AddSubtask(string title, CovenantTask parent)
+    {
+        if (parent.IsSubtask) throw new InvalidOperationException("Subtasks can only be added to a root task.");
+
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        string parentTitle;
+        string category;
+        bool reopenParent;
+        using (var lookup = connection.CreateCommand())
+        {
+            lookup.Transaction = transaction;
+            lookup.CommandText = "SELECT Title, Category, IsCompleted FROM Tasks WHERE Id = $id AND ParentTaskId IS NULL";
+            lookup.Parameters.AddWithValue("$id", parent.Id);
+            using var reader = lookup.ExecuteReader();
+            if (!reader.Read()) throw new InvalidOperationException("The selected parent task no longer exists.");
+            parentTitle = reader.GetString(0);
+            category = reader.GetString(1);
+            reopenParent = reader.GetInt64(2) != 0;
+        }
+
+        if (reopenParent)
+        {
+            using var reopen = connection.CreateCommand();
+            reopen.Transaction = transaction;
+            reopen.CommandText = "UPDATE Tasks SET IsCompleted = 0, CompletedAt = NULL WHERE Id = $id";
+            reopen.Parameters.AddWithValue("$id", parent.Id);
+            reopen.ExecuteNonQuery();
+        }
+
+        var created = DateTimeOffset.UtcNow;
+        int id;
+        using (var insert = connection.CreateCommand())
+        {
+            insert.Transaction = transaction;
+            insert.CommandText = "INSERT INTO Tasks (Title, Category, IsRequired, CreatedAt, ParentTaskId) VALUES ($title, $category, 0, $created, $parentId); SELECT last_insert_rowid();";
+            insert.Parameters.AddWithValue("$title", title);
+            insert.Parameters.AddWithValue("$category", category);
+            insert.Parameters.AddWithValue("$created", created.ToString("O"));
+            insert.Parameters.AddWithValue("$parentId", parent.Id);
+            id = Convert.ToInt32(insert.ExecuteScalar());
+        }
+        AddHistory(connection, id, "subtask_created", $"{parentTitle} / {title}", transaction);
+        if (reopenParent) AddHistory(connection, parent.Id, "reopened", parentTitle, transaction);
+        transaction.Commit();
+        return new CovenantTask { Id = id, Title = title, Category = category, CreatedAt = created, ParentTaskId = parent.Id };
     }
 
     internal void UpdateTask(CovenantTask task)
@@ -206,7 +265,7 @@ internal sealed class TaskStore
             {
                 using var item = connection.CreateCommand();
                 item.Transaction = transaction;
-                item.CommandText = "INSERT OR IGNORE INTO PlanItems (Day, TaskId) VALUES ($day, $taskId)";
+                item.CommandText = "INSERT OR IGNORE INTO PlanItems (Day, TaskId) SELECT $day, Id FROM Tasks WHERE Id = $taskId AND ParentTaskId IS NULL";
                 item.Parameters.AddWithValue("$day", dayText);
                 item.Parameters.AddWithValue("$taskId", taskId);
                 item.ExecuteNonQuery();
@@ -240,9 +299,26 @@ internal sealed class TaskStore
         return connection;
     }
 
-    private static void AddHistory(SqliteConnection connection, int? taskId, string action, string detail)
+    private void EnsureParentTaskColumn()
+    {
+        using var connection = Open();
+        using var inspect = connection.CreateCommand();
+        inspect.CommandText = "PRAGMA table_info(Tasks)";
+        using var reader = inspect.ExecuteReader();
+        while (reader.Read())
+        {
+            if (reader.GetString(1) == "ParentTaskId") return;
+        }
+        reader.Close();
+        using var migrate = connection.CreateCommand();
+        migrate.CommandText = "ALTER TABLE Tasks ADD COLUMN ParentTaskId INTEGER NULL REFERENCES Tasks(Id) ON DELETE CASCADE";
+        migrate.ExecuteNonQuery();
+    }
+
+    private static void AddHistory(SqliteConnection connection, int? taskId, string action, string detail, SqliteTransaction? transaction = null)
     {
         using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = "INSERT INTO TaskHistory (TaskId, Action, Detail, OccurredAt) VALUES ($taskId, $action, $detail, $occurred)";
         command.Parameters.AddWithValue("$taskId", taskId ?? (object)DBNull.Value);
         command.Parameters.AddWithValue("$action", action);

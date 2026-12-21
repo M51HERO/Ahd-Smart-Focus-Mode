@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
 using System.Windows;
+using Microsoft.Data.Sqlite;
 using Controls = System.Windows.Controls;
 
 namespace Covenant;
@@ -112,12 +113,28 @@ internal static class RuntimeSmokeCheck
                     reloadedStore.SearchHistory("plan_frozen").Count > 0,
                 "task_history_search", "Task creation, completion, and plan freeze events are searchable in history.", checks);
 
+            var subtask = reloadedStore.AddSubtask("Smoke subtask", persistedRequired!);
+            var subtaskReloaded = reloadedStore.LoadTasks().SingleOrDefault(task => task.Id == subtask.Id);
+            var reopenedParent = reloadedStore.LoadTasks().SingleOrDefault(task => task.Id == required.Id);
+            Require(subtaskReloaded is { IsSubtask: true, IsRequired: false } && subtaskReloaded.ParentTaskId == required.Id &&
+                    subtaskReloaded.Category == persistedRequired.Category && reopenedParent is { IsCompleted: false },
+                "subtask_parent_persistence", "A subtask retains its parent and category; adding one reopens a completed parent.", checks);
+            var subtaskPlanDay = day.AddDays(1);
+            reloadedStore.SaveTomorrowPlan(subtaskPlanDay, [required.Id, subtask.Id], freeze: false);
+            var parentOnlyPlan = reloadedStore.LoadTomorrowPlan(subtaskPlanDay);
+            Require(parentOnlyPlan.TaskIds.SetEquals([required.Id]),
+                "subtask_excluded_from_plan", "Saving a plan keeps the parent task and excludes its subtask.", checks);
+
+            CheckLegacyTaskMigration(folder, checks);
+
             var cascadeDay = day.AddDays(1);
             var disposable = reloadedStore.AddTask("Cascade probe", "Personal", false);
+            var disposableChild = reloadedStore.AddSubtask("Cascade child", disposable);
             reloadedStore.SaveTomorrowPlan(cascadeDay, [disposable.Id], freeze: false);
             reloadedStore.DeleteTask(disposable);
-            Require(!reloadedStore.LoadTomorrowPlan(cascadeDay).TaskIds.Contains(disposable.Id),
-                "task_plan_foreign_key_cascade", "Deleting a task removed its planned item through SQLite foreign-key cascade.", checks);
+            Require(!reloadedStore.LoadTomorrowPlan(cascadeDay).TaskIds.Contains(disposable.Id) &&
+                    reloadedStore.LoadTasks().All(task => task.Id != disposable.Id && task.Id != disposableChild.Id),
+                "task_subtask_plan_cascade", "Deleting a parent removed its subtask and planned item through SQLite foreign-key cascades.", checks);
         }
         finally
         {
@@ -154,6 +171,7 @@ internal static class RuntimeSmokeCheck
                     Element<Controls.TextBlock>(window, "TaskListHeadingText").Text == AppLocalization.TaskListHeading,
                 $"{language}_localized_content", "The task description and heading are localized.", checks);
             Require(Element<Controls.Button>(window, "AddTaskButton").Content?.ToString() == AppLocalization.AddTask &&
+                    Element<Controls.Button>(window, "AddSubtaskButton").Content?.ToString() == AppLocalization.AddSubtask &&
                     Element<Controls.Button>(window, "SavePlanButton").Content?.ToString() == AppLocalization.SavePlan &&
                     Element<Controls.Button>(window, "FreezePlanButton").Content?.ToString() == AppLocalization.FreezePlan,
                 $"{language}_localized_actions", "Task and plan actions are present and localized.", checks);
@@ -166,6 +184,28 @@ internal static class RuntimeSmokeCheck
         {
             window.Close();
         }
+    }
+
+    private static void CheckLegacyTaskMigration(string folder, ConcurrentQueue<CheckResult> checks)
+    {
+        var database = Path.Combine(folder, "legacy-tasks.db");
+        var created = DateTimeOffset.UtcNow;
+        using (var connection = new SqliteConnection($"Data Source={database}"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "CREATE TABLE Tasks (Id INTEGER PRIMARY KEY AUTOINCREMENT, Title TEXT NOT NULL, Category TEXT NOT NULL, IsRequired INTEGER NOT NULL DEFAULT 0, IsCompleted INTEGER NOT NULL DEFAULT 0, CreatedAt TEXT NOT NULL, CompletedAt TEXT NULL); INSERT INTO Tasks (Title, Category, IsRequired, CreatedAt) VALUES ('Legacy task', 'Work', 1, $created);";
+            command.Parameters.AddWithValue("$created", created.ToString("O"));
+            command.ExecuteNonQuery();
+        }
+
+        var migratedStore = new TaskStore(database);
+        var legacyTask = migratedStore.LoadTasks().Single();
+        var migrationPreservedTask = legacyTask.Title == "Legacy task" && legacyTask.IsRequired && legacyTask.ParentTaskId is null;
+        var migratedChild = migratedStore.AddSubtask("Migrated child", legacyTask);
+        var childAfterReopen = new TaskStore(database).LoadTasks().SingleOrDefault(task => task.Id == migratedChild.Id);
+        Require(migrationPreservedTask && childAfterReopen?.ParentTaskId == legacyTask.Id,
+            "legacy_task_parent_migration", "An existing task database opens unchanged, then stores a subtask relationship.", checks);
     }
 
     private static T Element<T>(MainWindow window, string name) where T : FrameworkElement

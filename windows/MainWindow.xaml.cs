@@ -13,6 +13,7 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<CovenantTask> _visibleTasks = new();
     private readonly DateOnly _tomorrow = DateOnly.FromDateTime(DateTime.Now).AddDays(1);
     private bool _tomorrowFrozen;
+    private bool _resettingInvalidCompletion;
 
     public ObservableCollection<CovenantTask> VisibleTasks => _visibleTasks;
 
@@ -34,6 +35,7 @@ public partial class MainWindow : Window
         TaskTitleInput.ToolTip = AppLocalization.TaskTitlePlaceholder;
         RequiredInput.Content = AppLocalization.Required;
         AddTaskButton.Content = AppLocalization.AddTask;
+        AddSubtaskButton.Content = AppLocalization.AddSubtask;
         TaskListHeadingText.Text = AppLocalization.TaskListHeading;
         SearchInput.ToolTip = AppLocalization.SearchTasks;
         DeleteTaskButton.Content = AppLocalization.DeleteTask;
@@ -68,7 +70,7 @@ public partial class MainWindow : Window
         }
         var plan = _store.LoadTomorrowPlan(_tomorrow);
         _tomorrowFrozen = plan.IsFrozen;
-        foreach (var task in _allTasks) task.IsPlanned = plan.TaskIds.Contains(task.Id);
+        foreach (var task in _allTasks) task.IsPlanned = task.IsRootTask && plan.TaskIds.Contains(task.Id);
         RefreshTasks();
         RefreshHistory();
         UpdatePlanState();
@@ -113,6 +115,40 @@ public partial class MainWindow : Window
         SetStatus(AppLocalization.TaskAdded);
     }
 
+    private void AddSubtask_Click(object sender, RoutedEventArgs e)
+    {
+        var title = TaskTitleInput.Text.Trim();
+        if (title.Length < 2)
+        {
+            SetStatus(AppLocalization.TaskTitleRequired);
+            TaskTitleInput.Focus();
+            return;
+        }
+        if (TaskList.SelectedItem is not CovenantTask selected)
+        {
+            SetStatus(AppLocalization.SelectParentTask);
+            return;
+        }
+        var parent = selected.IsSubtask
+            ? _allTasks.SingleOrDefault(task => task.Id == selected.ParentTaskId)
+            : selected;
+        if (parent is null)
+        {
+            SetStatus(AppLocalization.SelectParentTask);
+            return;
+        }
+
+        var wasCompleted = parent.IsCompleted;
+        var task = _store.AddSubtask(title, parent);
+        if (wasCompleted) parent.IsCompleted = false;
+        task.PropertyChanged += Task_PropertyChanged;
+        _allTasks.Add(task);
+        TaskTitleInput.Clear();
+        RefreshTasks();
+        RefreshHistory();
+        SetStatus(AppLocalization.SubtaskAdded);
+    }
+
     private void DeleteTask_Click(object sender, RoutedEventArgs e)
     {
         if (TaskList.SelectedItem is not CovenantTask task)
@@ -121,7 +157,11 @@ public partial class MainWindow : Window
             return;
         }
         _store.DeleteTask(task);
-        _allTasks.Remove(task);
+        foreach (var removed in _allTasks.Where(candidate => candidate.Id == task.Id || candidate.ParentTaskId == task.Id).ToArray())
+        {
+            removed.PropertyChanged -= Task_PropertyChanged;
+            _allTasks.Remove(removed);
+        }
         RefreshTasks();
         RefreshHistory();
         SetStatus(AppLocalization.TaskDeleted);
@@ -129,8 +169,17 @@ public partial class MainWindow : Window
 
     private void TaskCompleted_Changed(object sender, RoutedEventArgs e)
     {
+        if (_resettingInvalidCompletion) return;
         if (sender is System.Windows.Controls.CheckBox { DataContext: CovenantTask task })
         {
+            if (task.IsRootTask && task.IsCompleted && _allTasks.Any(candidate => candidate.ParentTaskId == task.Id && !candidate.IsCompleted))
+            {
+                _resettingInvalidCompletion = true;
+                try { task.IsCompleted = false; }
+                finally { _resettingInvalidCompletion = false; }
+                SetStatus(AppLocalization.CompleteSubtasksFirst);
+                return;
+            }
             _store.UpdateTask(task);
             RefreshTasks();
             RefreshHistory();
@@ -147,7 +196,7 @@ public partial class MainWindow : Window
             SetStatus(AppLocalization.PlanFrozen);
             return;
         }
-        var requiredCount = _allTasks.Count(t => t.IsPlanned && t.IsRequired);
+        var requiredCount = RootTasks.Count(t => t.IsPlanned && t.IsRequired);
         if (requiredCount > 5)
         {
             task.IsPlanned = false;
@@ -163,7 +212,7 @@ public partial class MainWindow : Window
 
     private void FreezePlan_Click(object sender, RoutedEventArgs e)
     {
-        var requiredCount = _allTasks.Count(t => t.IsPlanned && t.IsRequired);
+        var requiredCount = RootTasks.Count(t => t.IsPlanned && t.IsRequired);
         if (requiredCount is < 1 or > 5)
         {
             SetStatus(AppLocalization.RequiredRange);
@@ -179,13 +228,13 @@ public partial class MainWindow : Window
             SetStatus(AppLocalization.PlanFrozen);
             return;
         }
-        var requiredCount = _allTasks.Count(t => t.IsPlanned && t.IsRequired);
+        var requiredCount = RootTasks.Count(t => t.IsPlanned && t.IsRequired);
         if (requiredCount > 5)
         {
             SetStatus(AppLocalization.RequiredLimit);
             return;
         }
-        _store.SaveTomorrowPlan(_tomorrow, _allTasks.Where(t => t.IsPlanned).Select(t => t.Id), freeze);
+        _store.SaveTomorrowPlan(_tomorrow, RootTasks.Where(t => t.IsPlanned).Select(t => t.Id), freeze);
         _tomorrowFrozen = freeze;
         RefreshHistory();
         UpdatePlanState();
@@ -207,9 +256,20 @@ public partial class MainWindow : Window
     {
         var query = SearchInput?.Text.Trim() ?? string.Empty;
         _visibleTasks.Clear();
-        foreach (var task in _allTasks.Where(t => string.IsNullOrWhiteSpace(query) || t.Title.Contains(query, StringComparison.CurrentCultureIgnoreCase) || AppLocalization.CategoryName(t.Category).Contains(query, StringComparison.CurrentCultureIgnoreCase)))
+        foreach (var parent in RootTasks)
         {
-            _visibleTasks.Add(task);
+            var children = _allTasks.Where(task => task.ParentTaskId == parent.Id)
+                .OrderBy(task => task.IsCompleted).ThenByDescending(task => task.CreatedAt).ToArray();
+            var parentMatches = MatchesTask(parent, query);
+            var matchingChildren = children.Where(task => MatchesTask(task, query)).ToArray();
+            if (string.IsNullOrWhiteSpace(query) || parentMatches || matchingChildren.Length > 0)
+            {
+                _visibleTasks.Add(parent);
+                foreach (var child in string.IsNullOrWhiteSpace(query) || parentMatches ? children : matchingChildren)
+                {
+                    _visibleTasks.Add(child);
+                }
+            }
         }
         RefreshLocalizedTaskLabels();
         UpdatePlanState();
@@ -218,6 +278,7 @@ public partial class MainWindow : Window
     private void RefreshLocalizedTaskLabels()
     {
         if (TaskList is null) return;
+        TitleColumn.DisplayMemberBinding = new System.Windows.Data.Binding("DisplayTitle");
         CategoryColumn.DisplayMemberBinding = new System.Windows.Data.Binding("Category") { Converter = new CategoryConverter() };
         RequiredColumn.DisplayMemberBinding = new System.Windows.Data.Binding("IsRequired") { Converter = new RequiredConverter() };
     }
@@ -231,8 +292,8 @@ public partial class MainWindow : Window
     private void UpdatePlanState()
     {
         if (PlanStatusText is null) return;
-        var planned = _allTasks.Count(t => t.IsPlanned);
-        var required = _allTasks.Count(t => t.IsPlanned && t.IsRequired);
+        var planned = RootTasks.Count(t => t.IsPlanned);
+        var required = RootTasks.Count(t => t.IsPlanned && t.IsRequired);
         RequiredCountText.Text = string.Format(AppLocalization.RequiredCount, required);
         PlanStatusText.Text = _tomorrowFrozen ? AppLocalization.Frozen : string.Format(AppLocalization.PlanCount, planned);
         SavePlanButton.IsEnabled = !_tomorrowFrozen;
@@ -251,6 +312,12 @@ public partial class MainWindow : Window
         StatusText.Text = message;
         if (System.Windows.Application.Current is App app) app.UpdateTrayStatus(message);
     }
+
+    private IEnumerable<CovenantTask> RootTasks => _allTasks.Where(task => task.IsRootTask);
+
+    private static bool MatchesTask(CovenantTask task, string query) =>
+        string.IsNullOrWhiteSpace(query) || task.Title.Contains(query, StringComparison.CurrentCultureIgnoreCase) ||
+        AppLocalization.CategoryName(task.Category).Contains(query, StringComparison.CurrentCultureIgnoreCase);
 
     private sealed class CategoryConverter : System.Windows.Data.IValueConverter
     {
