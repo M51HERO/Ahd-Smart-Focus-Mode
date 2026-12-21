@@ -104,8 +104,8 @@ internal static class RuntimeSmokeCheck
             reloadedStore.SaveTomorrowPlan(day, [optional.Id], freeze: true);
             reloadedStore.SaveTomorrowPlan(day, [required.Id], freeze: false);
             var frozenPlan = reloadedStore.LoadTomorrowPlan(day);
-            Require(frozenPlan.IsFrozen && frozenPlan.TaskIds.SetEquals([required.Id, optional.Id]),
-                "tomorrow_plan_freeze", "Freezing the plan persisted and later saves could not change its selected tasks.", checks);
+            Require(frozenPlan.IsFrozen && frozenPlan.TaskIds.SetEquals([optional.Id]),
+                "tomorrow_plan_freeze", "Freezing preserved the selection made at freeze time and rejected later changes.", checks);
             var history = reloadedStore.SearchHistory("Smoke");
             Require(history.Any(line => line.Contains("created", StringComparison.Ordinal)) &&
                     history.Any(line => line.Contains("completed", StringComparison.Ordinal)) &&
