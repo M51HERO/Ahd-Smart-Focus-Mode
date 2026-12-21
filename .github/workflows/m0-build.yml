@@ -72,6 +72,7 @@ jobs:
           target: google_apis
           profile: pixel_2
           cores: 4
+          disk-size: 4G
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
           disable-animations: true
           script: bash .github/scripts/run_android_tests.sh
