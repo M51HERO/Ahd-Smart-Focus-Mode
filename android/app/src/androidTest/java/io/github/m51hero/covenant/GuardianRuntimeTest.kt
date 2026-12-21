@@ -6,8 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -112,7 +112,7 @@ class GuardianRuntimeTest {
                 assertTrue(events().any { it.endsWith("camera_permission_denied_or_cancelled") })
             }
             compose.onNodeWithText("تشغيل الكاميرا المرئية").assertIsDisplayed()
-            compose.onNodeWithText("إيقاف الكاميرا المرئية").assertDoesNotExist()
+            assertTrue(compose.onAllNodesWithText("إيقاف الكاميرا المرئية").fetchSemanticsNodes().isEmpty())
         }
     }
 
