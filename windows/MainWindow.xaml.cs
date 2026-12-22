@@ -16,6 +16,7 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<CovenantTask> _visibleTasks = new();
     private readonly DateOnly _tomorrow = DateOnly.FromDateTime(DateTime.Now).AddDays(1);
     private bool _tomorrowFrozen;
+    private bool _tomorrowLegacyFrozen;
     private bool _resettingInvalidCompletion;
     private HwndSource? _hotkeySource;
     private bool _globalShortcutRegistered;
@@ -77,6 +78,7 @@ public partial class MainWindow : Window
         }
         var plan = _store.LoadTomorrowPlan(_tomorrow);
         _tomorrowFrozen = plan.IsFrozen;
+        _tomorrowLegacyFrozen = plan.IsLegacyFrozen;
         foreach (var task in _allTasks) task.IsPlanned = task.IsRootTask && plan.TaskIds.Contains(task.Id);
         RefreshTasks();
         RefreshHistory();
@@ -231,6 +233,11 @@ public partial class MainWindow : Window
             SetStatus(AppLocalization.SelectTask);
             return;
         }
+        if (_tomorrowLegacyFrozen && task.IsPlanned)
+        {
+            SetStatus(AppLocalization.FrozenWithoutSyncSnapshot);
+            return;
+        }
         _store.DeleteTask(task);
         foreach (var removed in _allTasks.Where(candidate => candidate.Id == task.Id || candidate.ParentTaskId == task.Id).ToArray())
         {
@@ -328,6 +335,7 @@ public partial class MainWindow : Window
             _store.SaveTomorrowPlan(_tomorrow, selectedTaskIds);
         }
         _tomorrowFrozen = freeze;
+        _tomorrowLegacyFrozen = false;
         RefreshHistory();
         UpdatePlanState();
         SetStatus(freeze ? AppLocalization.PlanFrozen : AppLocalization.PlanSaved);
@@ -387,7 +395,9 @@ public partial class MainWindow : Window
         var planned = RootTasks.Count(t => t.IsPlanned);
         var required = RootTasks.Count(t => t.IsPlanned && t.IsRequired);
         RequiredCountText.Text = string.Format(AppLocalization.RequiredCount, required);
-        PlanStatusText.Text = _tomorrowFrozen ? AppLocalization.Frozen : string.Format(AppLocalization.PlanCount, planned);
+        PlanStatusText.Text = _tomorrowLegacyFrozen
+            ? AppLocalization.FrozenWithoutSyncSnapshot
+            : _tomorrowFrozen ? AppLocalization.Frozen : string.Format(AppLocalization.PlanCount, planned);
         SavePlanButton.IsEnabled = !_tomorrowFrozen;
         FreezePlanButton.IsEnabled = !_tomorrowFrozen;
     }

@@ -204,6 +204,7 @@ internal static class RuntimeSmokeCheck
                 "subtask_excluded_from_plan", "Saving a plan keeps the parent task and excludes its subtask.", checks);
 
             CheckLegacyTaskMigration(folder, checks);
+            CheckLegacyFrozenPlanCompatibility(folder, checks);
 
             var cascadeDay = day.AddDays(1);
             var disposable = reloadedStore.AddTask("Cascade probe", "Personal", false);
@@ -307,6 +308,43 @@ internal static class RuntimeSmokeCheck
         var childAfterReopen = new TaskStore(database).LoadTasks().SingleOrDefault(task => task.Id == migratedChild.Id);
         Require(migrationPreservedTask && childAfterReopen?.ParentTaskId == legacyTask.Id,
             "legacy_task_parent_migration", "An existing task database opens unchanged, then stores a subtask relationship.", checks);
+    }
+
+    private static void CheckLegacyFrozenPlanCompatibility(string folder, ConcurrentQueue<CheckResult> checks)
+    {
+        var database = Path.Combine(folder, "legacy-frozen-plan.db");
+        var day = new DateOnly(2031, 5, 20);
+        using (var connection = new SqliteConnection($"Data Source={database}"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                CREATE TABLE Tasks (Id INTEGER PRIMARY KEY, Title TEXT NOT NULL, Category TEXT NOT NULL, IsRequired INTEGER NOT NULL, IsCompleted INTEGER NOT NULL, CreatedAt TEXT NOT NULL, CompletedAt TEXT NULL, ParentTaskId INTEGER NULL REFERENCES Tasks(Id) ON DELETE CASCADE);
+                CREATE TABLE DailyPlans (Day TEXT PRIMARY KEY, IsFrozen INTEGER NOT NULL DEFAULT 0, UpdatedAt TEXT NOT NULL);
+                CREATE TABLE PlanItems (Day TEXT NOT NULL, TaskId INTEGER NOT NULL, PRIMARY KEY (Day, TaskId), FOREIGN KEY (Day) REFERENCES DailyPlans(Day) ON DELETE CASCADE, FOREIGN KEY (TaskId) REFERENCES Tasks(Id) ON DELETE CASCADE);
+                INSERT INTO Tasks (Id, Title, Category, IsRequired, IsCompleted, CreatedAt) VALUES (41, 'Legacy planned task', 'Work', 1, 0, '2031-05-19T12:00:00Z');
+                INSERT INTO Tasks (Id, Title, Category, IsRequired, IsCompleted, CreatedAt) VALUES (42, 'Replacement candidate', 'Personal', 1, 0, '2031-05-19T13:00:00Z');
+                INSERT INTO DailyPlans (Day, IsFrozen, UpdatedAt) VALUES ('2031-05-20', 1, '2031-05-19T14:00:00Z');
+                INSERT INTO PlanItems (Day, TaskId) VALUES ('2031-05-20', 41);
+                """;
+            command.ExecuteNonQuery();
+        }
+
+        var store = new TaskStore(database);
+        var openedPlan = store.LoadTomorrowPlan(day);
+        Require(openedPlan.IsFrozen && openedPlan.IsLegacyFrozen && !openedPlan.HasFrozenManifest && openedPlan.TaskIds.SetEquals([41]),
+            "legacy_frozen_plan_detected", "Opening a pre-manifest frozen database preserves its frozen state and selected task IDs without inventing a snapshot.", checks);
+
+        store.SaveTomorrowPlan(day, [42]);
+        var afterSave = store.LoadTomorrowPlan(day);
+        var freezeRejected = false;
+        try { store.FreezeManifest(day, "UTC", [42]); }
+        catch (InvalidDataException) { freezeRejected = true; }
+        var afterFreeze = store.LoadTomorrowPlan(day);
+        Require(freezeRejected && afterSave.IsFrozen && afterSave.TaskIds.SetEquals([41]) &&
+                afterFreeze.IsFrozen && afterFreeze.IsLegacyFrozen && afterFreeze.TaskIds.SetEquals([41]) &&
+                store.LoadFrozenManifest(day) is null,
+            "legacy_frozen_plan_fail_closed", "Save and re-freeze attempts cannot rewrite a legacy frozen plan or fabricate a sync manifest.", checks);
     }
 
     private static T Element<T>(FrameworkElement window, string name) where T : FrameworkElement

@@ -56,7 +56,10 @@ public sealed class CovenantTask : INotifyPropertyChanged
     private void OnPropertyChanged([CallerMemberName] string? name = null) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 }
 
-internal sealed record TomorrowPlan(DateOnly Day, bool IsFrozen, IReadOnlySet<int> TaskIds);
+internal sealed record TomorrowPlan(DateOnly Day, bool IsFrozen, bool HasFrozenManifest, IReadOnlySet<int> TaskIds)
+{
+    internal bool IsLegacyFrozen => IsFrozen && !HasFrozenManifest;
+}
 internal sealed record FrozenManifest(DateOnly Day, string ZoneId, byte[] CanonicalJsonUtf8, string Hash);
 
 internal sealed class TaskStore
@@ -263,16 +266,25 @@ internal sealed class TaskStore
     {
         using var connection = Open();
         using var plan = connection.CreateCommand();
-        plan.CommandText = "SELECT IsFrozen FROM DailyPlans WHERE Day = $day";
+        plan.CommandText = "SELECT IsFrozen, EXISTS (SELECT 1 FROM FrozenManifests F WHERE F.Day = DailyPlans.Day) FROM DailyPlans WHERE Day = $day";
         plan.Parameters.AddWithValue("$day", day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
-        var frozen = Convert.ToInt64(plan.ExecuteScalar() ?? 0) != 0;
+        var frozen = false;
+        var hasFrozenManifest = false;
+        using (var reader = plan.ExecuteReader())
+        {
+            if (reader.Read())
+            {
+                frozen = reader.GetInt64(0) != 0;
+                hasFrozenManifest = reader.GetInt64(1) != 0;
+            }
+        }
         using var items = connection.CreateCommand();
         items.CommandText = "SELECT TaskId FROM PlanItems WHERE Day = $day";
         items.Parameters.AddWithValue("$day", day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
         using var reader = items.ExecuteReader();
         var ids = new HashSet<int>();
         while (reader.Read()) ids.Add(reader.GetInt32(0));
-        return new TomorrowPlan(day, frozen, ids);
+        return new TomorrowPlan(day, frozen, hasFrozenManifest, ids);
     }
 
     internal void SaveTomorrowPlan(DateOnly day, IEnumerable<int> taskIds)
