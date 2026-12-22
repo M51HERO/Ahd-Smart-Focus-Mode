@@ -15,4 +15,8 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Remove="BridgeCore/**/*.cs" />
+    <Compile Remove="BridgeCore.Smoke/**/*.cs" />
+  </ItemGroup>
 </Project>
