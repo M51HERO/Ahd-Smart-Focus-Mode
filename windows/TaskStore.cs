@@ -270,20 +270,20 @@ internal sealed class TaskStore
         plan.Parameters.AddWithValue("$day", day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
         var frozen = false;
         var hasFrozenManifest = false;
-        using (var reader = plan.ExecuteReader())
+        using (var planReader = plan.ExecuteReader())
         {
-            if (reader.Read())
+            if (planReader.Read())
             {
-                frozen = reader.GetInt64(0) != 0;
-                hasFrozenManifest = reader.GetInt64(1) != 0;
+                frozen = planReader.GetInt64(0) != 0;
+                hasFrozenManifest = planReader.GetInt64(1) != 0;
             }
         }
         using var items = connection.CreateCommand();
         items.CommandText = "SELECT TaskId FROM PlanItems WHERE Day = $day";
         items.Parameters.AddWithValue("$day", day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
-        using var reader = items.ExecuteReader();
+        using var itemsReader = items.ExecuteReader();
         var ids = new HashSet<int>();
-        while (reader.Read()) ids.Add(reader.GetInt32(0));
+        while (itemsReader.Read()) ids.Add(itemsReader.GetInt32(0));
         return new TomorrowPlan(day, frozen, hasFrozenManifest, ids);
     }
 

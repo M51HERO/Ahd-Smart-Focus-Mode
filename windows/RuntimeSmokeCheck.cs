@@ -195,7 +195,7 @@ internal static class RuntimeSmokeCheck
             var subtaskReloaded = reloadedStore.LoadTasks().SingleOrDefault(task => task.Id == subtask.Id);
             var reopenedParent = reloadedStore.LoadTasks().SingleOrDefault(task => task.Id == required.Id);
             Require(subtaskReloaded is { IsSubtask: true, IsRequired: false } && subtaskReloaded.ParentTaskId == required.Id &&
-                    subtaskReloaded.Category == persistedRequired.Category && reopenedParent is { IsCompleted: false },
+                    subtaskReloaded.Category == persistedRequired!.Category && reopenedParent is { IsCompleted: false },
                 "subtask_parent_persistence", "A subtask retains its parent and category; adding one reopens a completed parent.", checks);
             var subtaskPlanDay = day.AddDays(1);
             reloadedStore.SaveTomorrowPlan(subtaskPlanDay, [required.Id, subtask.Id]);
