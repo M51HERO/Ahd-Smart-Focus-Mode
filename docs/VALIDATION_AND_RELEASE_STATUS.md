@@ -4,31 +4,31 @@
 
 ## مصدر الأدلة
 
-أحدث تشغيل أخضر تحقق منه المستودع هو CI #56 على commit 38ac3f4f46e2afe473f696ed8b97efcaa07bd0f8 في 2026-12-22. نجحت وظائف بناء Android، تشغيل Android API 29 و36، اختبار مرجع Python، ونشر/تشغيل Windows مع BridgeCore smoke. [تفاصيل تشغيل CI #56](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51000348528). هذه الأدلة على محاكيات ومشغلات مستضافة؛ لا تثبت القبول على هاتف المستخدم أو حاسوبه.
+أحدث تشغيل أخضر هو CI #57 على commit 82dae1022a5d3492547cbf20c093feadc6002135 في 2026-12-22. نجح بناء Android، واختبار مرجع Python، ونشر/تشغيل Windows مع BridgeCore smoke، وتشغيل Android على API 29 و36. تحقق مدقق النتائج من الاختبارات العشرين المطلوبة في كل API بلا فشل أو تخطٍ. بعد نجاح هذه الوظائف، نجحت وظيفة نشر حزم الاختبار والتحقق من وجود الملفات ومطابقة النسخ staged. [تفاصيل تشغيل CI #57](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51061613526). هذه الأدلة على محاكيات ومشغلات مستضافة؛ لا تثبت القبول على هاتف المستخدم أو حاسوبه.
 
-| دليل CI #56 | Artifact ID | SHA-256 للأرشيف |
+| دليل CI #57 | Artifact ID | SHA-256 للأرشيف |
 |---|---:|---|
-| حزمة Android الاختبارية Covenant-android | 17521854135 | 980f904d347f1bda490276c3c06ccd9e7f359ad2b584ecbbb63c66de96fdbf8a |
-| حزمة Windows الاختبارية Covenant-windows | 17521994285 | 29f9180b6346c347dc78bd4ca7d4e796bc4329881704f1fb494a1c56898d15b5 |
-| تقرير تشغيل Windows | 17522291888 | 2dfddf982134c32482bb5f5b0a8b398e03b1e7bea7478eccc953752c2c195e97 |
-| Android runtime API 29 | 17523493212 | 2bc2a0071742b1b02bd2c1bd6d50a19b1a1d04abb1bd59edada91524958bf2c8 |
-| Android runtime API 36 | 17524031049 | bc18c2d4a60f9f6e74fb067c7a74e5d917ad3cffd76b83e49991de11a42a7e49 |
-| Android JVM unit-test results | 17523445657 | 028e0b93badf9d43dba9a64487e3119e6776065d13061ce52db5449ca948f905 |
-| Python protocol simulation evidence | 17521218987 | fac962492f94b88f69a95b68ba32d69c70605956d93e3e4bab187d038237a777 |
+| حزمة Android الاختبارية [Covenant-android-test](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51061613526/artifacts/17548484112) | 17548484112 | 9abf39d0f6d4f6077239c7dd56eb3104cfb78644d70f2ce60b255317431ca00d |
+| حزمة Windows الاختبارية [Covenant-windows-test](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51061613526/artifacts/17548479228) | 17548479228 | d4e5ff40a8adcb771dc6b74a3d6b97dd107b62a3fea39a544b19677a09ca5cd0 |
+| تقرير تشغيل [Windows](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51061613526/artifacts/17548920432) | 17548920432 | ac80425192b05246b13bedfd538f992f474864245cce21a1011008b85de1d9b8 |
+| Android runtime [API 29](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51061613526/artifacts/17550430969) | 17550430969 | 6dc9291c27925cced6c4af7be2843ec781be457a7a7e848467f60e0234ca700f |
+| Android runtime [API 36](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51061613526/artifacts/17548494279) | 17548494279 | 3f155b79ea3997186dfdda193b97e19c45989a6da6e63e78f48e9f28a2e6f0d5 |
+| Android JVM unit-test [results](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51061613526/artifacts/17547168869) | 17547168869 | 7cb35ebac742aeddacc18dfe79dc40cc1b998653eb98fd3efb32def5b2ca528a |
+| Python protocol simulation [evidence](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51061613526/artifacts/17548198088) | 17548198088 | bca0dd8f82082a8e16fc3bb119644b81bd50af173c1c38ca4c3adade1d770260 |
 
-تظهر في شجرة العمل الحالية 20 اختبار instrumentation عبر GuardianRuntimeTest (9)، وPairingCredentialStoreTest (5)، وFaceIdentityStoreTest (3)، وFaceModelArtifactsTest (3). يجري تحديث مدقق CI ليشترط كل اختبار بالاسم والصنف. لا أعدّ سجلات .ci-api29.zip و.ci-api36.zip المحلية دليلًا صالحًا: تقرير API 29 فيها يحتوي 8 اختبارات فقط، وتقرير API 36 يحتوي 8 اختبارات منها فشل واحد، وكلاهما لا يغطي المجموعة الحالية. يجب أن ينجح التشغيل الجديد بالمدقق المحدّث قبل اعتماد حزم الاختبار المنشورة من workflow الجديد.
+يتحقق المدقق من 20 اختبار instrumentation عبر GuardianRuntimeTest (9)، وPairingCredentialStoreTest (5)، وFaceIdentityStoreTest (3)، وFaceModelArtifactsTest (3). في CI #57 اجتاز API 29 و36 كل هذه الحالات، وسجّل كل تقرير 0 skipped و0 failed. سجلات .ci-api29.zip و.ci-api36.zip المحلية قديمة ولا تعد دليلًا بديلًا: تقرير API 29 فيها يحتوي 8 اختبارات فقط، وتقرير API 36 يحتوي 8 اختبارات منها فشل واحد.
 
-أضاف workflow وظيفة test-packages تنتظر نجاح كل من Python وAndroid build وAndroid runtime لكلا API وWindows، ثم تعيد نشر APK وZIP تحت الاسمين Covenant-android-test وCovenant-windows-test مع ملفات SHA-256 وبيانات commit/run واحتفاظ 90 يومًا. هذه الوظيفة لا تنشئ إصدار GitHub ولا ترفع حزمة نهائية. لم يُتحقق بعد من تشغيل هذه الوظيفة؛ ستظهر روابطها وdigests من أول CI أخضر بعد دمج التغيير.
+نجحت وظيفة test-packages في CI #57 بعد نجاح كل الوظائف المطلوبة. حمّلت APK وZIP من التشغيل نفسه، تحققت من وجودهما، أعادت نسخهما byte-for-byte، ثم نشرت الاسمين Covenant-android-test وCovenant-windows-test. داخل كل حزمة ملف SHA256SUMS لبصمة ملف التطبيق وBUILD-METADATA.txt لرقم التشغيل والـcommit المصدر. تنتهي صلاحية artifacts في 2027-03-22. هذه وظيفة نشر حزم اختبار ولا تنشئ إصدار GitHub أو حزمة نهائية.
 
 ## التحقق المحلي الحالي
 
 - python -m unittest discover -s protocol/tests -v: نجح 12/12.
 - python -m unittest discover -s .github/scripts -p "test_*.py" -v: نجح 4/4، بما فيها حالات التقرير الكامل والناقص والفاشل والمتخطى.
-- تم تحليل YAML للـworkflow بعد إضافة وظيفة حزم الاختبار؛ ويلزم إعادة التحليل بعد أي تعديل لاحق.
+- تم تحليل YAML للـworkflow بعد إضافة وظيفة حزم الاختبار وبيانات provenance. كما اجتاز workflow التشغيل الفعلي في CI #57.
 - لم يمكن تشغيل بناء Android محليًا لأن Gradle وADB غير متاحين في PATH.
 - لم يمكن تشغيل بناء/نشر Windows محليًا: المضيف يملك .NET runtime 10.0.11 لكنه لا يملك .NET SDK.
 
-تشغيل CI #56 هو دليل البناء والنشر الآلي الحالي. لا تُمثّل نتيجة اختبارات Python المحلية بديلًا عن التشغيل الكامل، وسجلات المحاكيات المحفوظة في مساحة العمل أقدم من اختبارات المصدر الحالية.
+تشغيل CI #57 هو دليل البناء والنشر الآلي الحالي. لا تُمثّل نتيجة اختبارات Python المحلية بديلًا عن التشغيل الكامل، وسجلات المحاكيات المحفوظة في مساحة العمل أقدم من اختبارات المصدر الحالية.
 
 ## حالة التحقق الميداني وبوابات الإصدار
 
