@@ -266,6 +266,7 @@ public static class ProtocolV1MessageVerifier
     private static void WriteString(Stream output, string value)
     {
         output.WriteByte((byte)'"');
+        Span<byte> encoded = stackalloc byte[4];
         foreach (var rune in value.EnumerateRunes())
         {
             switch (rune.Value)
@@ -281,7 +282,6 @@ public static class ProtocolV1MessageVerifier
                     if (rune.Value < 0x20) WriteAscii(output, $"\\u{rune.Value:x4}");
                     else
                     {
-                        Span<byte> encoded = stackalloc byte[4];
                         var count = rune.EncodeToUtf8(encoded);
                         output.Write(encoded[..count]);
                     }
