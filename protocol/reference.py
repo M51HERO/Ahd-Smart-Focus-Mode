@@ -17,6 +17,8 @@ NONCE_BYTES = 16
 PAIR_ID_BYTES = 16
 SECRET_BYTES = 32
 MAX_SEQUENCE = (1 << 64) - 1
+MAX_BODY_BYTES = 64 * 1024
+MAX_PAYLOAD_BYTES = 48 * 1024
 _B64_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 
 
@@ -177,7 +179,12 @@ def build_message(
 
 
 def parse_and_verify(*, secret: bytes, body: bytes, signature_value: str) -> dict[str, Any]:
-    if not isinstance(body, bytes) or body.startswith(b"\xef\xbb\xbf"):
+    if (
+        not isinstance(body, bytes)
+        or not body
+        or len(body) > MAX_BODY_BYTES
+        or body.startswith(b"\xef\xbb\xbf")
+    ):
         raise ValueError("body must be UTF-8 bytes without a BOM")
     def reject_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
         result: dict[str, Any] = {}
@@ -217,6 +224,8 @@ def parse_and_verify(*, secret: bytes, body: bytes, signature_value: str) -> dic
     expected = signature(secret, direction, body)
     if not hmac.compare_digest(expected, signature_value):
         raise ValueError("signature mismatch")
+    if len(canonical_json_bytes(parsed["payload"])) > MAX_PAYLOAD_BYTES:
+        raise ValueError("payload exceeds the 48 KiB protocol limit")
     return parsed
 
 

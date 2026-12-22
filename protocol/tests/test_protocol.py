@@ -6,6 +6,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from reference import (  # noqa: E402
+    MAX_PAYLOAD_BYTES,
     ReplayLedger,
     build_message,
     canonical_json_bytes,
@@ -91,6 +92,35 @@ class ProtocolV1Tests(unittest.TestCase):
         duplicate = b'{"direction":"phone_to_pc","direction":"phone_to_pc","messageType":"poll_request","nonce":"AAAAAAAAAAAAAAAAAAAAAA","pairId":"ABEiM0RVZneImaq7zN3u_w","payload":{},"sequence":1,"version":1}'
         with self.assertRaisesRegex(ValueError, "valid UTF-8 JSON"):
             parse_and_verify(secret=self.secret, body=duplicate, signature_value="bad")
+
+    def test_payload_limit_counts_canonical_utf8_bytes_separately_from_body_limit(self) -> None:
+        empty_payload_size = len(canonical_json_bytes({"blob": ""}))
+        at_limit_payload = {"blob": "a" * (MAX_PAYLOAD_BYTES - empty_payload_size)}
+        at_limit_body, at_limit_mac = build_message(
+            secret=self.secret, message_type="poll_request", direction="phone_to_pc", pair_id=self.pair_id,
+            sequence=1, nonce=self.nonce, payload=at_limit_payload,
+        )
+        self.assertEqual(len(canonical_json_bytes(at_limit_payload)), MAX_PAYLOAD_BYTES)
+        self.assertLess(len(at_limit_body), 64 * 1024)
+        self.assertEqual(parse_and_verify(secret=self.secret, body=at_limit_body, signature_value=at_limit_mac)["payload"], at_limit_payload)
+
+        above_limit_payload = {"blob": "a" * (MAX_PAYLOAD_BYTES - empty_payload_size + 1)}
+        above_limit_body, above_limit_mac = build_message(
+            secret=self.secret, message_type="poll_request", direction="phone_to_pc", pair_id=self.pair_id,
+            sequence=1, nonce=self.nonce, payload=above_limit_payload,
+        )
+        self.assertLess(len(above_limit_body), 64 * 1024)
+        with self.assertRaisesRegex(ValueError, "48 KiB"):
+            parse_and_verify(secret=self.secret, body=above_limit_body, signature_value=above_limit_mac)
+
+        unicode_payload = {"blob": "é" * ((MAX_PAYLOAD_BYTES - empty_payload_size) // 2 + 1)}
+        unicode_body, unicode_mac = build_message(
+            secret=self.secret, message_type="poll_request", direction="phone_to_pc", pair_id=self.pair_id,
+            sequence=1, nonce=self.nonce, payload=unicode_payload,
+        )
+        self.assertLess(len(unicode_body), 64 * 1024)
+        with self.assertRaisesRegex(ValueError, "48 KiB"):
+            parse_and_verify(secret=self.secret, body=unicode_body, signature_value=unicode_mac)
 
     def test_bootstrap_delivers_manifest_before_phone_knows_hash(self) -> None:
         request_body, request_mac = build_message(

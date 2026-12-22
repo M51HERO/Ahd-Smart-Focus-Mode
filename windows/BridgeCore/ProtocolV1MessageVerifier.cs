@@ -29,6 +29,7 @@ public sealed record MessageVerificationResult(MessageVerificationFailure Failur
 public static class ProtocolV1MessageVerifier
 {
     private const int MaxBodyBytes = 64 * 1024;
+    private const int MaxPayloadBytes = 48 * 1024;
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
     private static readonly HashSet<string> MessageTypes = new(StringComparer.Ordinal)
         { "poll_request", "poll_response", "ack", "error" };
@@ -114,6 +115,9 @@ public static class ProtocolV1MessageVerifier
                 if (sequence == 0) throw new FormatException();
                 var payload = root.GetProperty("payload");
                 if (payload.ValueKind != JsonValueKind.Object) throw new FormatException();
+                // Payload size is measured from its canonical UTF-8 JSON representation,
+                // independently of the outer envelope's 64 KiB transport limit.
+                if (CanonicalJson(payload).Length > MaxPayloadBytes) throw new FormatException();
                 ValidatePayload(messageType, direction, payload);
                 return new MessageVerificationResult(
                     MessageVerificationFailure.None,
