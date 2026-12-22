@@ -7,6 +7,7 @@ Smart Focus Mode — هاتف يحرس وحاسوب يدير المهام عبر
 - [خريطة المشروع ونطاقه ومعايير القبول](PROJECT_MAP.md)
 - [سجل القرارات](docs/DECISIONS.md)
 - [حالة التحقق والأدلة](docs/M1_VERIFICATION.md)
+- [سجل التحقق الحالي وحالة حزم الاختبار والقبول الميداني](docs/VALIDATION_AND_RELEASE_STATUS.md)
 - [مواصفة التصميم](docs/DESIGN_SYSTEM.md)
 - [مواصفة البروتوكول وحالة التكامل M4](protocol/PROTOCOL_V1.md)
 - [اختبار M0 الميداني وقالب النتائج](docs/M0_DEVICE_TEST.md)

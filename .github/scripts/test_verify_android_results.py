@@ -5,17 +5,20 @@ from tempfile import TemporaryDirectory
 import unittest
 import xml.etree.ElementTree as ET
 
-from verify_android_results import REQUIRED_TESTS, TEST_CLASS, verify
+from verify_android_results import REQUIRED_TESTS, REQUIRED_TESTS_BY_CLASS, TEST_CLASS, verify
 
 
 class EvidenceGateTest(unittest.TestCase):
-    def write_report(self, directory, names=REQUIRED_TESTS, outcome=None, classname=TEST_CLASS):
-        suite = ET.Element("testsuite", tests=str(len(names)), failures="0", errors="0", skipped="0")
-        for name in sorted(names):
-            case = ET.SubElement(suite, "testcase", name=name, classname=classname)
-            if outcome:
-                ET.SubElement(case, outcome)
-                outcome = None
+    def write_report(self, directory, names_by_class=REQUIRED_TESTS_BY_CLASS, outcome=None, classname=None):
+        if classname is not None:
+            names_by_class = {classname: set().union(*names_by_class.values())}
+        suite = ET.Element("testsuite", tests=str(sum(len(names) for names in names_by_class.values())), failures="0", errors="0", skipped="0")
+        for report_class, names in names_by_class.items():
+            for name in sorted(names):
+                case = ET.SubElement(suite, "testcase", name=name, classname=report_class)
+                if outcome:
+                    ET.SubElement(case, outcome)
+                    outcome = None
         ET.ElementTree(suite).write(Path(directory) / "TEST-runtime.xml")
 
     def test_complete_report_passes(self):
@@ -27,8 +30,12 @@ class EvidenceGateTest(unittest.TestCase):
         with TemporaryDirectory() as directory:
             with self.assertRaises(ValueError):
                 verify(Path(directory))
-            for names in (set(), REQUIRED_TESTS - {min(REQUIRED_TESTS)}):
-                self.write_report(directory, names=names)
+            empty = {classname: set() for classname in REQUIRED_TESTS_BY_CLASS}
+            partial = {classname: set(names) for classname, names in REQUIRED_TESTS_BY_CLASS.items()}
+            first_class = next(iter(partial))
+            partial[first_class].remove(min(partial[first_class]))
+            for names_by_class in (empty, partial):
+                self.write_report(directory, names_by_class=names_by_class)
                 with self.assertRaises(ValueError):
                     verify(Path(directory))
             self.write_report(directory, classname="UnrelatedTest")

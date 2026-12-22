@@ -205,3 +205,55 @@ jobs:
             artifacts/windows-smoke.txt
             artifacts/windows-runtime.json
           if-no-files-found: error
+
+  test-packages:
+    name: Publish validated test packages
+    needs: [protocol, android, android-runtime, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Android debug package from this run
+        uses: actions/download-artifact@v8
+        with:
+          name: Covenant-android
+          path: artifacts/android
+      - name: Download Windows package from this run
+        uses: actions/download-artifact@v8
+        with:
+          name: Covenant-windows
+          path: artifacts/windows
+      - name: Verify and stage exact package files
+        shell: bash
+        run: |
+          set -euo pipefail
+          android_apk=artifacts/android/Covenant-android.apk
+          windows_zip=artifacts/windows/Covenant-windows.zip
+          test -s "$android_apk" || { echo 'Android debug APK is missing or empty.' >&2; exit 1; }
+          test -s "$windows_zip" || { echo 'Windows test ZIP is missing or empty.' >&2; exit 1; }
+          mkdir -p artifacts/Covenant-android-test artifacts/Covenant-windows-test
+          cp -- "$android_apk" artifacts/Covenant-android-test/Covenant-android.apk
+          cp -- "$windows_zip" artifacts/Covenant-windows-test/Covenant-windows.zip
+          cmp -- "$android_apk" artifacts/Covenant-android-test/Covenant-android.apk
+          cmp -- "$windows_zip" artifacts/Covenant-windows-test/Covenant-windows.zip
+          (cd artifacts/Covenant-android-test && sha256sum Covenant-android.apk) > artifacts/Covenant-android-test/SHA256SUMS
+          (cd artifacts/Covenant-windows-test && sha256sum Covenant-windows.zip) > artifacts/Covenant-windows-test/SHA256SUMS
+          for package in Covenant-android-test Covenant-windows-test; do
+            {
+              printf 'workflow_run_id=%s\n' "$GITHUB_RUN_ID"
+              printf 'workflow_run_number=%s\n' "$GITHUB_RUN_NUMBER"
+              printf 'source_commit=%s\n' "$GITHUB_SHA"
+            } > "artifacts/$package/BUILD-METADATA.txt"
+          done
+      - name: Upload Android test package
+        uses: actions/upload-artifact@v7
+        with:
+          name: Covenant-android-test
+          path: artifacts/Covenant-android-test/
+          if-no-files-found: error
+          retention-days: 90
+      - name: Upload Windows test package
+        uses: actions/upload-artifact@v7
+        with:
+          name: Covenant-windows-test
+          path: artifacts/Covenant-windows-test/
+          if-no-files-found: error
+          retention-days: 90
