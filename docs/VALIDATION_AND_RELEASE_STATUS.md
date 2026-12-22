@@ -4,9 +4,9 @@
 
 ## مصدر الأدلة
 
-أحدث تشغيل أخضر هو CI #57 على commit 82dae1022a5d3492547cbf20c093feadc6002135 في 2026-12-22. نجح بناء Android، واختبار مرجع Python، ونشر/تشغيل Windows مع BridgeCore smoke، وتشغيل Android على API 29 و36. تحقق مدقق النتائج من الاختبارات العشرين المطلوبة في كل API بلا فشل أو تخطٍ. بعد نجاح هذه الوظائف، نجحت وظيفة نشر حزم الاختبار والتحقق من وجود الملفات ومطابقة النسخ staged. [تفاصيل تشغيل CI #57](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51061613526). هذه الأدلة على محاكيات ومشغلات مستضافة؛ لا تثبت القبول على هاتف المستخدم أو حاسوبه.
+اجتاز CI #57 على commit 82dae1022a5d3492547cbf20c093feadc6002135 في 2026-12-22 بناء Android، واختبار مرجع Python، ونشر/تشغيل Windows مع BridgeCore smoke، وتشغيل Android على API 29 و36. تحقق مدقق النتائج من الاختبارات العشرين المطلوبة في كل API بلا فشل أو تخطٍ. بعد نجاح هذه الوظائف، نجحت وظيفة نشر حزم الاختبار والتحقق من وجود الملفات ومطابقة النسخ staged. [تفاصيل تشغيل CI #57](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51061613526). أُجري CI #58 بعد تحديثات توثيقية فقط، واجتاز كل الوظائف نفسها ونشر حزم اختبار جديدة؛ لم تتغير ملفات التطبيق أو workflow منذ #57. هذه الأدلة على محاكيات ومشغلات مستضافة؛ لا تثبت القبول على هاتف المستخدم أو حاسوبه.
 
-| دليل CI #57 | Artifact ID | SHA-256 للأرشيف |
+| حزم وأدلة CI #57 | Artifact ID | SHA-256 للأرشيف |
 |---|---:|---|
 | حزمة Android الاختبارية [Covenant-android-test](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51061613526/artifacts/17548484112) | 17548484112 | 9abf39d0f6d4f6077239c7dd56eb3104cfb78644d70f2ce60b255317431ca00d |
 | حزمة Windows الاختبارية [Covenant-windows-test](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51061613526/artifacts/17548479228) | 17548479228 | d4e5ff40a8adcb771dc6b74a3d6b97dd107b62a3fea39a544b19677a09ca5cd0 |

@@ -31,4 +31,4 @@ dotnet publish windows/SmartFocus.Test.csproj --configuration Release --runtime 
 
 ## تنزيل الحزم التجريبية
 
-افتح تشغيل CI الناجح المطابق للنسخة المرادة، ثم قسم **Artifacts**. تحتوي `Covenant-android` على `Covenant-android.apk`، وتحتوي `Covenant-windows` على `Covenant-windows.zip`. فك حزمة Windows كاملة ثم شغّل `Covenant.exe`. أدلة التشغيل في artifacts منفصلة. قد يتطلب تنزيل artifacts تسجيل الدخول إلى GitHub، وهي مؤقتة وليست قناة الإصدار النهائي.
+افتح [CI #57](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51061613526) ثم قسم **Artifacts**. نزّل Covenant-android-test للحصول على Covenant-android.apk وملفي SHA256SUMS وBUILD-METADATA.txt، ونزّل Covenant-windows-test للحصول على Covenant-windows.zip وملفي التحقق نفسيهما. تنتهي صلاحية هذه artifacts في 2027-03-22. فك ZIP كاملًا ثم شغّل Covenant.exe. حزمة Android موقعة بمفتاح debug؛ كلا الملفين مخصصان للاختبار وليسا إصدارًا نهائيًا. يتطلب التنزيل الوصول إلى مستودع GitHub الخاص.
