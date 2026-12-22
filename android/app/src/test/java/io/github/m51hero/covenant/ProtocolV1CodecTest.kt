@@ -74,7 +74,7 @@ class ProtocolV1CodecTest {
             put("\uE000", JsonPrimitive(1))
             put("control", JsonPrimitive("line\nzero\u0000"))
         }
-        val expected = """{"control":"line\nzero\u0000","\uE000":1,"$supplementary":2}"""
+        val expected = "{\"control\":\"line\\nzero\\u0000\",\"${'\uE000'}\":1,\"$supplementary\":2}"
         assertEquals(expected, ProtocolV1Codec.canonicalJsonBytes(value).toString(StandardCharsets.UTF_8))
     }
 
