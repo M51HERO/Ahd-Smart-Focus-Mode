@@ -1,0 +1,61 @@
+package io.github.m51hero.covenant
+
+import java.io.ByteArrayInputStream
+import java.security.MessageDigest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class FaceModelArtifactsTest {
+    @Test
+    fun catalogPinsImmutableSourcesLicensesAndFileDigests() {
+        assertEquals("opencv/opencv_zoo", FaceModelCatalog.UPSTREAM_REPOSITORY)
+        assertEquals("f12e12798e8314f7c074a6656816c048dcc95b7a", FaceModelCatalog.YUNET.upstreamCommit)
+        assertEquals("ba91a3b91d00d76e86540d4013f944bd6b514e39", FaceModelCatalog.SFACE.upstreamCommit)
+        assertEquals("39a1451d0f9b23fc4ebaed06a277127efa0374d0", FaceModelCatalog.YUNET.verifiedMirrorRevision)
+        assertEquals(FaceModelCatalog.YUNET.verifiedMirrorRevision, FaceModelCatalog.SFACE.verifiedMirrorRevision)
+        assertEquals("MIT", FaceModelCatalog.YUNET.declaredLicense)
+        assertEquals("Apache-2.0", FaceModelCatalog.SFACE.declaredLicense)
+        assertEquals("8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4", FaceModelCatalog.YUNET.sha256)
+        assertEquals("0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79", FaceModelCatalog.SFACE.sha256)
+        assertEquals(232_589L, FaceModelCatalog.YUNET.sizeBytes)
+        assertEquals(38_696_353L, FaceModelCatalog.SFACE.sizeBytes)
+    }
+
+    @Test
+    fun streamingIntegrityCheckAcceptsExactBytes() {
+        val bytes = "verified model bytes".toByteArray()
+        val artifact = testArtifact(bytes)
+
+        assertTrue(FaceModelIntegrity.verify(ByteArrayInputStream(bytes), artifact).isSuccess)
+    }
+
+    @Test
+    fun streamingIntegrityCheckRejectsModifiedAndTruncatedBytes() {
+        val bytes = "verified model bytes".toByteArray()
+        val artifact = testArtifact(bytes)
+        val modified = bytes.copyOf().apply { this[0] = (this[0].toInt() xor 1).toByte() }
+
+        val modifiedResult = FaceModelIntegrity.verify(ByteArrayInputStream(modified), artifact)
+        assertTrue(modifiedResult.isFailure)
+        assertEquals("face_model_integrity_failed", modifiedResult.exceptionOrNull()?.message)
+
+        val truncatedResult = FaceModelIntegrity.verify(ByteArrayInputStream(bytes.copyOf(bytes.size - 1)), artifact)
+        assertTrue(truncatedResult.isFailure)
+        assertEquals("face_model_size_mismatch", truncatedResult.exceptionOrNull()?.message)
+    }
+
+    private fun testArtifact(bytes: ByteArray): FaceModelArtifact = FaceModelArtifact(
+        id = "test",
+        assetPath = "face/test.onnx",
+        upstreamCommit = "0123456789012345678901234567890123456789",
+        verifiedMirrorRevision = "0123456789012345678901234567890123456789",
+        upstreamPath = "models/test.onnx",
+        sha256 = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { byte ->
+            "%02x".format(byte.toInt() and 0xff)
+        },
+        sizeBytes = bytes.size.toLong(),
+        declaredLicense = "test-only",
+        licensePath = "models/LICENSE",
+    )
+}
