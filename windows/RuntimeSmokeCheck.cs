@@ -1,6 +1,9 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Windows;
 using Microsoft.Data.Sqlite;
@@ -85,13 +88,13 @@ internal static class RuntimeSmokeCheck
         var database = Path.Combine(folder, "tasks.db");
         try
         {
-            var day = DateOnly.FromDateTime(DateTime.Now).AddDays(2);
+            var day = new DateOnly(2031, 5, 14);
             var store = new TaskStore(database);
             var required = store.AddTask("Smoke required", "Work", true);
             var optional = store.AddTask("Smoke optional", "Personal", false);
             required.IsCompleted = true;
             store.UpdateTask(required);
-            store.SaveTomorrowPlan(day, [required.Id, optional.Id], freeze: false);
+            store.SaveTomorrowPlan(day, [required.Id, optional.Id]);
 
             var reloadedStore = new TaskStore(database);
             var reloadedTasks = reloadedStore.LoadTasks();
@@ -102,11 +105,86 @@ internal static class RuntimeSmokeCheck
             Require(!savedPlan.IsFrozen && savedPlan.TaskIds.SetEquals([required.Id, optional.Id]),
                 "tomorrow_plan_persistence", "The editable tomorrow plan survived reopening the SQLite store.", checks);
 
-            reloadedStore.SaveTomorrowPlan(day, [optional.Id], freeze: true);
-            reloadedStore.SaveTomorrowPlan(day, [required.Id], freeze: false);
+            var frozenManifest = reloadedStore.FreezeManifest(day, "UTC", [optional.Id, required.Id]);
+            var expectedJson = "{\"dayId\":\"" + day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) +
+                "\",\"policy\":{\"protection\":\"frozen\"},\"tasks\":[" +
+                "{\"id\":\"" + optional.Id.ToString(CultureInfo.InvariantCulture) + "\",\"ordinal\":0,\"parentId\":null,\"required\":false}," +
+                "{\"id\":\"" + required.Id.ToString(CultureInfo.InvariantCulture) + "\",\"ordinal\":1,\"parentId\":null,\"required\":true}],\"zoneId\":\"UTC\"}";
+            var expectedBytes = Encoding.UTF8.GetBytes(expectedJson);
+            var expectedHash = Convert.ToBase64String(SHA256.HashData(expectedBytes)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+            Require(frozenManifest.ZoneId == "UTC" && frozenManifest.CanonicalJsonUtf8.SequenceEqual(expectedBytes) &&
+                    frozenManifest.Hash == expectedHash,
+                "frozen_manifest_canonical_json", "The frozen plan is stored as canonical UTF-8 JSON with its SHA-256 base64url hash.", checks);
+
+            reloadedStore.SaveTomorrowPlan(day, [required.Id]);
             var frozenPlan = reloadedStore.LoadTomorrowPlan(day);
-            Require(frozenPlan.IsFrozen && frozenPlan.TaskIds.SetEquals([optional.Id]),
-                "tomorrow_plan_freeze", "Freezing preserved the selection made at freeze time and rejected later changes.", checks);
+            Require(frozenPlan.IsFrozen && frozenPlan.TaskIds.SetEquals([required.Id, optional.Id]),
+                "tomorrow_plan_freeze", "Freezing preserved the saved selection and rejected later plan edits.", checks);
+
+            var editedRequired = reloadedStore.LoadTasks().Single(task => task.Id == required.Id);
+            editedRequired.Title = "Edited after freeze";
+            editedRequired.IsRequired = false;
+            reloadedStore.UpdateTask(editedRequired);
+            var persistedManifest = new TaskStore(database).LoadFrozenManifest(day);
+            var repeatedFreeze = reloadedStore.FreezeManifest(day, "Europe/London");
+            Require(persistedManifest is not null && persistedManifest.ZoneId == "UTC" &&
+                    persistedManifest.CanonicalJsonUtf8.SequenceEqual(frozenManifest.CanonicalJsonUtf8) &&
+                    persistedManifest.Hash == frozenManifest.Hash &&
+                    repeatedFreeze.CanonicalJsonUtf8.SequenceEqual(frozenManifest.CanonicalJsonUtf8) && repeatedFreeze.Hash == frozenManifest.Hash,
+                "frozen_manifest_immutable", "Later task edits and repeated freeze calls preserve the original manifest bytes and hash.", checks);
+
+            var directMutationRejected = false;
+            using (var connection = new SqliteConnection($"Data Source={database}"))
+            {
+                connection.Open();
+                using var command = connection.CreateCommand();
+                command.CommandText = "UPDATE FrozenManifests SET ZoneId = 'Europe/London' WHERE Day = $day";
+                command.Parameters.AddWithValue("$day", day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+                try { command.ExecuteNonQuery(); }
+                catch (SqliteException) { directMutationRejected = true; }
+            }
+            Require(directMutationRejected && new TaskStore(database).LoadFrozenManifest(day)?.Hash == frozenManifest.Hash,
+                "frozen_manifest_database_immutability", "SQLite rejects updates to the stored frozen manifest.", checks);
+
+            var replaceRejected = false;
+            using (var connection = new SqliteConnection($"Data Source={database}"))
+            {
+                connection.Open();
+                using var command = connection.CreateCommand();
+                command.CommandText = "INSERT OR REPLACE INTO FrozenManifests (Day, ZoneId, JsonUtf8, ManifestHash, CreatedAt) VALUES ($day, 'Europe/London', X'7B7D', 'invalid', 'smoke')";
+                command.Parameters.AddWithValue("$day", day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+                try { command.ExecuteNonQuery(); }
+                catch (SqliteException) { replaceRejected = true; }
+            }
+            Require(replaceRejected && new TaskStore(database).LoadFrozenManifest(day)?.Hash == frozenManifest.Hash,
+                "frozen_manifest_replace_immutability", "SQLite rejects INSERT OR REPLACE attempts against an existing frozen manifest.", checks);
+
+            var invalidDay = day.AddDays(1);
+            reloadedStore.SaveTomorrowPlan(invalidDay, [required.Id]);
+            var invalidRequiredCountRejected = false;
+            try { reloadedStore.FreezeManifest(invalidDay, "UTC", [optional.Id]); }
+            catch (InvalidOperationException) { invalidRequiredCountRejected = true; }
+            var rolledBackPlan = reloadedStore.LoadTomorrowPlan(invalidDay);
+            Require(invalidRequiredCountRejected && !rolledBackPlan.IsFrozen && rolledBackPlan.TaskIds.SetEquals([required.Id]) &&
+                    reloadedStore.LoadFrozenManifest(invalidDay) is null,
+                "frozen_manifest_required_count", "An invalid replacement selection rolls back, preserving the original editable plan without a manifest.", checks);
+
+            var missingDay = day.AddDays(2);
+            var missingPlanRejected = false;
+            try { reloadedStore.FreezeManifest(missingDay, "UTC"); }
+            catch (InvalidOperationException) { missingPlanRejected = true; }
+            Require(missingPlanRejected && reloadedStore.LoadFrozenManifest(missingDay) is null,
+                "frozen_manifest_missing_plan", "A missing saved plan does not produce an empty frozen manifest.", checks);
+
+            var invalidZoneDay = day.AddDays(3);
+            var zoneRequired = reloadedStore.AddTask("Zone required", "Work", true);
+            reloadedStore.SaveTomorrowPlan(invalidZoneDay, [zoneRequired.Id]);
+            var invalidZoneRejected = false;
+            try { reloadedStore.FreezeManifest(invalidZoneDay, "Pacific Standard Time"); }
+            catch (ArgumentException) { invalidZoneRejected = true; }
+            Require(invalidZoneRejected && !reloadedStore.LoadTomorrowPlan(invalidZoneDay).IsFrozen &&
+                    reloadedStore.LoadFrozenManifest(invalidZoneDay) is null,
+                "frozen_manifest_requires_iana_zone", "A Windows time-zone label is rejected without freezing the saved plan.", checks);
             var history = reloadedStore.SearchHistory("Smoke");
             Require(history.Any(line => line.Contains("created", StringComparison.Ordinal)) &&
                     history.Any(line => line.Contains("completed", StringComparison.Ordinal)) &&
@@ -120,7 +198,7 @@ internal static class RuntimeSmokeCheck
                     subtaskReloaded.Category == persistedRequired.Category && reopenedParent is { IsCompleted: false },
                 "subtask_parent_persistence", "A subtask retains its parent and category; adding one reopens a completed parent.", checks);
             var subtaskPlanDay = day.AddDays(1);
-            reloadedStore.SaveTomorrowPlan(subtaskPlanDay, [required.Id, subtask.Id], freeze: false);
+            reloadedStore.SaveTomorrowPlan(subtaskPlanDay, [required.Id, subtask.Id]);
             var parentOnlyPlan = reloadedStore.LoadTomorrowPlan(subtaskPlanDay);
             Require(parentOnlyPlan.TaskIds.SetEquals([required.Id]),
                 "subtask_excluded_from_plan", "Saving a plan keeps the parent task and excludes its subtask.", checks);
@@ -130,7 +208,7 @@ internal static class RuntimeSmokeCheck
             var cascadeDay = day.AddDays(1);
             var disposable = reloadedStore.AddTask("Cascade probe", "Personal", false);
             var disposableChild = reloadedStore.AddSubtask("Cascade child", disposable);
-            reloadedStore.SaveTomorrowPlan(cascadeDay, [disposable.Id], freeze: false);
+            reloadedStore.SaveTomorrowPlan(cascadeDay, [disposable.Id]);
             reloadedStore.DeleteTask(disposable);
             Require(!reloadedStore.LoadTomorrowPlan(cascadeDay).TaskIds.Contains(disposable.Id) &&
                     reloadedStore.LoadTasks().All(task => task.Id != disposable.Id && task.Id != disposableChild.Id),

@@ -309,7 +309,24 @@ public partial class MainWindow : Window
             SetStatus(AppLocalization.RequiredLimit);
             return;
         }
-        _store.SaveTomorrowPlan(_tomorrow, RootTasks.Where(t => t.IsPlanned).Select(t => t.Id), freeze);
+        var selectedTaskIds = RootTasks.Where(t => t.IsPlanned).Select(t => t.Id).ToArray();
+        if (freeze)
+        {
+            try
+            {
+                _store.FreezeManifest(_tomorrow, TaskStore.GetSystemIanaTimeZoneId(), selectedTaskIds);
+            }
+            catch (Exception error) when (error is InvalidOperationException or ArgumentException or InvalidDataException or Microsoft.Data.Sqlite.SqliteException)
+            {
+                System.Diagnostics.Trace.TraceError("Could not freeze tomorrow's manifest: {0}", error);
+                SetStatus(AppLocalization.PlanFreezeFailed);
+                return;
+            }
+        }
+        else
+        {
+            _store.SaveTomorrowPlan(_tomorrow, selectedTaskIds);
+        }
         _tomorrowFrozen = freeze;
         RefreshHistory();
         UpdatePlanState();
