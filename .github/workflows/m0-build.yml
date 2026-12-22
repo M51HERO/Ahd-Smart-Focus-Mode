@@ -115,6 +115,15 @@ jobs:
           gradle-version: '9.7.0'
       - name: Build Android test app
         run: gradle --no-daemon -p android :app:assembleDebug
+      - name: Run Android protocol JVM unit tests
+        run: gradle --no-daemon -p android :app:testDebugUnitTest
+      - name: Upload Android protocol JVM test evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: Covenant-android-protocol-jvm-tests
+          path: android/app/build/test-results/testDebugUnitTest/
+          if-no-files-found: warn
       - name: Prepare Android artifact
         run: |
           mkdir -p artifacts

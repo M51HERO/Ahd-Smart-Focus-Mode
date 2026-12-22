@@ -1,10 +1,10 @@
 # أدلة التحقق الآلي وحدود التسليم
 
-آخر تحديث: 2026-12-22. **الحالة: حزم اختبار؛ لا يوجد إصدار نهائي.** يظل CI #47 على commit b2e14eb35c02e5ecf7b76ffa00590fefb5d58152 آخر تشغيل أخضر بالكامل. فشل CI #48 على eab3412bd3f650eaaf5a57e4068c3b2607e9a534 باختبار API 36 واحد: 14/15 نجحت، وغاب إشعار خدمة الحارس عند انتهاء مهلة 10 ثوانٍ؛ واجتازت وظائف API 29 وWindows وPython وبناء Android. يجري CI #49 على commit 977471d5812b5d1032c6f9fa694d0c2eb07f7542 ولم يتحقق بعد. لا تستخدم artifacts #48 كحزم مرشحة. ميزات M2 وM4 وتجربة الأجهزة والقبول الميداني ما زالت غير مكتملة.
+آخر تحديث: 2026-12-22. **الحالة: حزم اختبار؛ لا يوجد إصدار نهائي.** اجتاز CI #52 على commit 5b7e5e6d2aa0d930309f5e7c093c97f45d78883b جميع الوظائف الخمس: بناء Android، نشر/تشغيل Windows وBridgeCore smoke، اختبارات Python، وتشغيل Android على API 29 وAPI 36 (15/15 لكل منهما). أكد اختبار Windows التعامل الآمن مع قاعدة قديمة لخطة مجمّدة لا تملك manifest، إلى جانب اختبارات FrozenManifest. سبق أن أصلح CI #50 تأخر ظهور إشعار الخدمة على API 36 بضبطه إلى IMMEDIATE على Android 12 فأحدث، ثم اجتاز فحص الإشعار. حزم Android وWindows وروابط تقارير التشغيل أدناه من #52 الأخضر. ميزات M2 وM4 وتجربة الأجهزة والقبول الميداني ما زالت غير مكتملة.
 
 ## تشغيل CI المثبت
 
-[CI #47](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/50977766688) اختبر commit b2e14eb35c02e5ecf7b76ffa00590fefb5d58152 على الفرع codex/m0-android-ci في 2026-12-22. نجحت الوظائف الخمس: بناء Android، بناء/تشغيل Windows واختبار BridgeCore، اختبارات Python، وتشغيل Android على API 29 وAPI 36.
+[CI #52](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/50988202528) اختبر commit 5b7e5e6d2aa0d930309f5e7c093c97f45d78883b على الفرع codex/m0-android-ci في 2026-12-22. نجحت الوظائف الخمس: بناء Android، بناء/تشغيل Windows واختبار BridgeCore، اختبارات Python، وتشغيل Android على API 29 وAPI 36، بمعدل 15/15 لكل منهما. أكد smoke في Windows توافق التخزين مع الخطة المجمدة القديمة التي لا تحتوي FrozenManifest. ضبط CI #50 ظهور إشعار الخدمة إلى IMMEDIATE على Android 12 فأحدث؛ وأكد #52 استمرار نجاح اختبار الإشعار على API 36.
 
 | الوظيفة | النتيجة المثبتة |
 |---|---|
@@ -17,20 +17,20 @@
 
 اختبارات Android الـ15 تشمل اختبارات Activity والصلاحيات وخدمة الحراسة والنبضات، إضافة إلى اختبارات فهرس نماذج الوجه والتحقق المتدفق من الحجم وSHA-256. اختبارات embeddings الوجه مصطنعة؛ لا يوجد استدلال من كاميرا فعلية ولا قفل تلقائي.
 
-سجل Windows الكامل ونتائج Android XML/HTML ومحاكاة البروتوكول مرفوعة ضمن تشغيل CI #47. يثبت اختبار Windows نجاح مسار النشر والتشغيل وBridgeCore smoke؛ ولا يثبت اقترانًا أو مزامنة فعلية بين التطبيقين.
+سجل Windows الكامل ونتائج Android XML/HTML ومحاكاة البروتوكول مرفوعة ضمن تشغيل CI #52. يثبت اختبار Windows نجاح مسار النشر والتشغيل وBridgeCore smoke؛ ولا يثبت اقترانًا أو مزامنة فعلية بين التطبيقين.
 
 ## حزم المرشح
 
-هذه حزم CI خاصة بفرع التطوير لا حزم إصدار نهائي. يتطلب تنزيلها الوصول إلى المستودع الخاص، وتنتهي صلاحية artifacts في 2027-03-22. حزم Android وWindows أدناه من CI #47 الأخضر؛ #48 فشل ولا تعتبر حزمته مؤهلة للنشر، و#49 ما زال قيد التحقق. القيم في عمود SHA-256 هي digests لأرشيفات GitHub Actions.
+هذه حزم CI خاصة بفرع التطوير لا حزم إصدار نهائي. يتطلب تنزيلها الوصول إلى المستودع الخاص، وتنتهي صلاحية artifacts في 2027-03-22. حزم Android وWindows أدناه من CI #52 الأخضر، وتتضمن تغيير الإشعار الفوري وFrozenManifest وتوافق الخطط المجمدة القديمة. القيم في عمود SHA-256 هي digests لأرشيفات GitHub Actions.
 
 | الحزمة | رابط التنزيل | SHA-256 لأرشيف artifact |
 |---|---|---|
-| Android Covenant-android | [تنزيل Android من CI #47](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/50977766688/artifacts/17514115512) | 8538665f5f1e779ff1dec1eb97e5e43655cabe672da41b9bde98595641016740 |
-| Windows Covenant-windows | [تنزيل Windows من CI #47](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/50977766688/artifacts/17514255019) | b8d68f8ab12a138ad9d2e34c8eb5b2be75506c8062331af62c82d49b379cf211 |
-| Windows runtime report | [تنزيل تقرير Windows](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/50977766688/artifacts/17513188496) | c1aed560565985748190cdc10cf18a8f7a0649f7c2221bfd2501df059af98558 |
-| Android API 29 runtime | [تنزيل تقرير API 29](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/50977766688/artifacts/17513742450) | 2add7069835633b6358bd43b37d76b7441748a16f1227863149c61dffdc9b8f4 |
-| Android API 36 runtime | [تنزيل تقرير API 36](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/50977766688/artifacts/17514930171) | 1e4401ab246e95c5e93bc057bd57e65c593fba001f986ba563ebf743511301fb |
-| Python protocol evidence | [تنزيل تقرير البروتوكول](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/50977766688/artifacts/17513014798) | 15c68884fe01a900942f0f3fd21f378be4ad452a16df8716270241e1f677b363 |
+| Android Covenant-android | [تنزيل Android من CI #52](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/50988202528/artifacts/17517474077) | 5a8c54b9e598bf83c143d7d941b572f60cb91c7005843d093dafaeae85c126f3 |
+| Windows Covenant-windows | [تنزيل Windows من CI #52](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/50988202528/artifacts/17516084670) | 66df7d892a01455b36214e7ad21633fea23d2f1c548a31f84552e17f16f6ee2b |
+| Windows runtime report | [تنزيل تقرير Windows](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/50988202528/artifacts/17517790734) | 45d9414f17c112c9be5c97b31a95d8c1ab0cda9d06aae83640be292db6aec408 |
+| Android API 29 runtime | [تنزيل تقرير API 29](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/50988202528/artifacts/17518184428) | e3881a8f084b79ea60d183ad961c0f5eaf90bcea9eaa6b524d7b31706455b884 |
+| Android API 36 runtime | [تنزيل تقرير API 36](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/50988202528/artifacts/17519120240) | 32f7fdd9830d58a36996a388eae55de77e8ebb394d30416ef7b5d2558af24e21 |
+| Python protocol evidence | [تنزيل تقرير البروتوكول](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/50988202528/artifacts/17516419518) | e0268e0f1117fd2dd2d58af96609667e55880cd8498c1f17f72351777ca45e0a |
 
 APK الحالي مبني بتوقيع debug. حزمة Windows هي نشر ذاتي الاحتواء لغرض التحقق، وليست مثبّتًا نهائيًا موقّعًا. الملفات قابلة للتنزيل والتقييم فقط، ولا تمثل إعلان إصدار مستقر.
 

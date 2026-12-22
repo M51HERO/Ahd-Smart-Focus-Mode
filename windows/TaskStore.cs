@@ -133,6 +133,7 @@ internal sealed class TaskStore
             END;
             """;
         command.ExecuteNonQuery();
+        BridgeReplayStateStore.EnsureSchema(connection);
         EnsureParentTaskColumn();
         using var indexConnection = Open();
         using var index = indexConnection.CreateCommand();

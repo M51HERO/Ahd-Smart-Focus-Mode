@@ -92,6 +92,7 @@ internal static class RuntimeSmokeCheck
             var store = new TaskStore(database);
             var required = store.AddTask("Smoke required", "Work", true);
             var optional = store.AddTask("Smoke optional", "Personal", false);
+            CheckBridgeReplayState(database, required.Id, checks);
             required.IsCompleted = true;
             store.UpdateTask(required);
             store.SaveTomorrowPlan(day, [required.Id, optional.Id]);
@@ -308,6 +309,128 @@ internal static class RuntimeSmokeCheck
         var childAfterReopen = new TaskStore(database).LoadTasks().SingleOrDefault(task => task.Id == migratedChild.Id);
         Require(migrationPreservedTask && childAfterReopen?.ParentTaskId == legacyTask.Id,
             "legacy_task_parent_migration", "An existing task database opens unchanged, then stores a subtask relationship.", checks);
+    }
+
+    private static void CheckBridgeReplayState(string database, int existingTaskId, ConcurrentQueue<CheckResult> checks)
+    {
+        var pairId = Enumerable.Range(1, 16).Select(value => (byte)value).ToArray();
+        var firstNonce = Enumerable.Range(32, 16).Select(value => (byte)value).ToArray();
+        var secondNonce = Enumerable.Range(64, 16).Select(value => (byte)value).ToArray();
+        var now = DateTimeOffset.Parse("2031-05-14T12:00:00Z", CultureInfo.InvariantCulture);
+        BridgeReplayDecision firstDecision;
+        using (var connection = new SqliteConnection($"Data Source={database}"))
+        {
+            connection.Open();
+            using var transaction = connection.BeginTransaction(deferred: false);
+            firstDecision = BridgeReplayStateStore.TryAccept(connection, transaction, pairId, "phone_to_pc", firstNonce, 1, now);
+            transaction.Commit();
+        }
+
+        BridgeReplayDecision duplicateDecision;
+        BridgeReplayDecision staleDecision;
+        BridgeReplayDecision nextDecision;
+        BridgeReplayDecision oppositeDirectionDecision;
+        using (var connection = new SqliteConnection($"Data Source={database}"))
+        {
+            connection.Open();
+            using var transaction = connection.BeginTransaction(deferred: false);
+            duplicateDecision = BridgeReplayStateStore.TryAccept(connection, transaction, pairId, "phone_to_pc", firstNonce, 2, now.AddSeconds(1));
+            staleDecision = BridgeReplayStateStore.TryAccept(connection, transaction, pairId, "phone_to_pc", secondNonce, 1, now.AddSeconds(1));
+            nextDecision = BridgeReplayStateStore.TryAccept(connection, transaction, pairId, "phone_to_pc", secondNonce, 2, now.AddSeconds(1));
+            oppositeDirectionDecision = BridgeReplayStateStore.TryAccept(connection, transaction, pairId, "pc_to_phone", firstNonce, 1, now.AddSeconds(1));
+            transaction.Commit();
+        }
+
+        Require(firstDecision == BridgeReplayDecision.Accepted && duplicateDecision == BridgeReplayDecision.ReplayDetected &&
+                staleDecision == BridgeReplayDecision.StaleSequence && nextDecision == BridgeReplayDecision.Accepted &&
+                oppositeDirectionDecision == BridgeReplayDecision.Accepted,
+            "bridge_replay_sqlite_persistence", "Replay nonce and sequence state survive reopening, reject duplicate or stale requests, and stay isolated by direction.", checks);
+
+        var maximumSequencePairId = Enumerable.Repeat((byte)0xE7, 16).ToArray();
+        var maximumSequenceNonce = Enumerable.Repeat((byte)0x17, 16).ToArray();
+        var lowerSequenceNonce = Enumerable.Repeat((byte)0x18, 16).ToArray();
+        BridgeReplayDecision maximumSequenceDecision;
+        BridgeReplayDecision lowerAfterMaximumDecision;
+        using (var connection = new SqliteConnection($"Data Source={database}"))
+        {
+            connection.Open();
+            using var transaction = connection.BeginTransaction(deferred: false);
+            maximumSequenceDecision = BridgeReplayStateStore.TryAccept(connection, transaction, maximumSequencePairId, "phone_to_pc", maximumSequenceNonce, ulong.MaxValue, now);
+            transaction.Commit();
+        }
+        using (var connection = new SqliteConnection($"Data Source={database}"))
+        {
+            connection.Open();
+            using var transaction = connection.BeginTransaction(deferred: false);
+            lowerAfterMaximumDecision = BridgeReplayStateStore.TryAccept(connection, transaction, maximumSequencePairId, "phone_to_pc", lowerSequenceNonce, ulong.MaxValue - 1, now.AddSeconds(1));
+            transaction.Commit();
+        }
+        Require(maximumSequenceDecision == BridgeReplayDecision.Accepted && lowerAfterMaximumDecision == BridgeReplayDecision.StaleSequence,
+            "bridge_replay_uint64_sequence", "Big-endian sequence storage preserves comparison across the full unsigned 64-bit range.", checks);
+
+        var retentionPairId = Enumerable.Repeat((byte)0xC3, 16).ToArray();
+        var retentionNonce = Enumerable.Repeat((byte)0xD4, 16).ToArray();
+        using (var connection = new SqliteConnection($"Data Source={database}"))
+        {
+            connection.Open();
+            using var transaction = connection.BeginTransaction(deferred: false);
+            BridgeReplayStateStore.TryAccept(connection, transaction, retentionPairId, "phone_to_pc", retentionNonce, 1, now);
+            transaction.Commit();
+        }
+        BridgeReplayDecision justBeforeExpiry;
+        using (var connection = new SqliteConnection($"Data Source={database}"))
+        {
+            connection.Open();
+            using var transaction = connection.BeginTransaction(deferred: false);
+            justBeforeExpiry = BridgeReplayStateStore.TryAccept(connection, transaction, retentionPairId, "phone_to_pc", retentionNonce, 2, now.AddHours(48).AddTicks(-1));
+            transaction.Commit();
+        }
+        BridgeReplayDecision atExpiry;
+        using (var connection = new SqliteConnection($"Data Source={database}"))
+        {
+            connection.Open();
+            using var transaction = connection.BeginTransaction(deferred: false);
+            atExpiry = BridgeReplayStateStore.TryAccept(connection, transaction, retentionPairId, "phone_to_pc", retentionNonce, 2, now.AddHours(48));
+            transaction.Commit();
+        }
+        Require(justBeforeExpiry == BridgeReplayDecision.ReplayDetected && atExpiry == BridgeReplayDecision.Accepted,
+            "bridge_replay_sqlite_retention_boundary", "A nonce is retained through 48 hours and becomes reusable only at the exact expiry boundary with a higher sequence.", checks);
+
+        var rollbackPairId = Enumerable.Repeat((byte)0xA1, 16).ToArray();
+        var rollbackNonce = Enumerable.Repeat((byte)0xB2, 16).ToArray();
+        var rolledBackDecision = BridgeReplayDecision.ReplayDetected;
+        using (var connection = new SqliteConnection($"Data Source={database}"))
+        {
+            connection.Open();
+            using var transaction = connection.BeginTransaction(deferred: false);
+            var accepted = BridgeReplayStateStore.TryAccept(connection, transaction, rollbackPairId, "phone_to_pc", rollbackNonce, 1, now);
+            var taskMutationFailed = false;
+            try
+            {
+                using var duplicateTask = connection.CreateCommand();
+                duplicateTask.Transaction = transaction;
+                duplicateTask.CommandText = "INSERT INTO Tasks (Id, Title, Category, IsRequired, IsCompleted, CreatedAt) VALUES ($id, 'Rollback probe', 'Work', 0, 0, '2031-05-14T12:00:00Z')";
+                duplicateTask.Parameters.AddWithValue("$id", existingTaskId);
+                duplicateTask.ExecuteNonQuery();
+            }
+            catch (SqliteException)
+            {
+                taskMutationFailed = true;
+                transaction.Rollback();
+            }
+
+            if (taskMutationFailed && accepted == BridgeReplayDecision.Accepted)
+            {
+                using var retryConnection = new SqliteConnection($"Data Source={database}");
+                retryConnection.Open();
+                using var retryTransaction = retryConnection.BeginTransaction(deferred: false);
+                rolledBackDecision = BridgeReplayStateStore.TryAccept(retryConnection, retryTransaction, rollbackPairId, "phone_to_pc", rollbackNonce, 1, now.AddSeconds(2));
+                retryTransaction.Commit();
+            }
+        }
+
+        Require(rolledBackDecision == BridgeReplayDecision.Accepted,
+            "bridge_replay_sqlite_atomic_rollback", "A surrounding task-write failure rolls replay state back, allowing the same request tuple to be retried.", checks);
     }
 
     private static void CheckLegacyFrozenPlanCompatibility(string folder, ConcurrentQueue<CheckResult> checks)

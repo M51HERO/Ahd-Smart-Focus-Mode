@@ -55,8 +55,11 @@ dependencies {
 
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
     implementation("com.google.zxing:core:3.5.4")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
 
     implementation("androidx.work:work-runtime-ktx:2.12.0")
+
+    testImplementation("junit:junit:4.13.2")
 
     androidTestImplementation("androidx.test:core:1.7.0")
     androidTestImplementation("androidx.test:runner:1.7.0")
