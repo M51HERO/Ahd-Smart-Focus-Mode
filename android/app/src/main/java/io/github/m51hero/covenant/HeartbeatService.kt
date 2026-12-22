@@ -121,6 +121,10 @@ class HeartbeatService : Service() {
 
     private fun buildNotification(text: String, ongoing: Boolean = true): Notification {
         val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL_ID) else Notification.Builder(this)
+        if (Build.VERSION.SDK_INT >= 31 && ongoing) {
+            // Foreground-service notifications should not wait for Android's default visibility deferral.
+            builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+        }
         return builder.setContentTitle("The Covenant")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
