@@ -4,21 +4,21 @@
 
 ## مصدر الأدلة
 
-اجتاز CI #59 بتاريخ 2026-12-22 على commit 23ffd1f27c3bd879c7552dbc2f1d41f379e0dbbb جميع وظائف workflow. شمل ذلك اختبارات Python، وبناء واختبارات Android JVM، وبناء ونشر وتشغيل Windows، وتشغيل Android على API 29 و36. أثبتت سجلات المحاكي تشغيل الاختبارات العشرين الحالية في كل مستوى API بلا تخطٍ أو فشل. بعد نجاح الوظائف المطلوبة، تحققت وظيفة نشر الحزم من تنزيل ملفات هذا التشغيل، وعدم فراغها، ومطابقة نسخها staged byte-for-byte، ثم نشرت حزمتَي الاختبار. [تشغيل CI #59](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51072316208).
+اجتاز CI #60 بتاريخ 2026-12-22 على commit a3281056a8522a92d3c32489a370a08d0b3eef26 جميع وظائف workflow. شمل ذلك اختبارات Python، وبناء واختبارات Android JVM، وبناء ونشر وتشغيل Windows، وتشغيل Android على API 29 و36. أثبتت سجلات المحاكي تشغيل الاختبارات العشرين الحالية في كل مستوى API بلا تخطٍ أو فشل. بعد نجاح الوظائف المطلوبة، تحققت وظيفة نشر الحزم من تنزيل ملفات هذا التشغيل، وعدم فراغها، ومطابقة نسخها staged byte-for-byte، ثم نشرت حزمتَي الاختبار. [تشغيل CI #60](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51078922249).
 
-| حزمة أو دليل CI #59 | Artifact ID | SHA-256 للأرشيف |
+| حزمة أو دليل CI #60 | Artifact ID | SHA-256 للأرشيف |
 |---|---:|---|
-| حزمة Android للاختبار [Covenant-android-test](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51072316208/artifacts/17552814007) | 17552814007 | 15b153ff2bc35b4d6702cfe65bbe45778f3e4ed56e162d041586e59528b0e85f |
-| حزمة Windows للاختبار [Covenant-windows-test](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51072316208/artifacts/17554970645) | 17554970645 | dcf7921134280e08354115f697e5e4d6959845aa47e025cf1883f8a64f5f8392 |
-| نتائج Android runtime [API 29](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51072316208/artifacts/17554128280) | 17554128280 | c3af14e83069c35afde3c061b507d9e037d9e9daa00f0a6135531f4e4d1ab288 |
-| نتائج Android runtime [API 36](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51072316208/artifacts/17555315120) | 17555315120 | 9d9133d92c0f73f1cf3caecadaa1f85e8ad9be4b93b90d2e53750af485eb0320 |
-| Android JVM tests [evidence](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51072316208/artifacts/17554050115) | 17554050115 | 333845a64042e73d6f3ee9efec9f3a765c14a5d26920b402cb84581e2dfa0a6c |
-| مرجع Python [protocol evidence](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51072316208/artifacts/17552287401) | 17552287401 | e0ce57b149676581db3ce002de664f19688dfe944b18c2a3f9524e35dd6318e2 |
-| Windows runtime [evidence](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51072316208/artifacts/17552621913) | 17552621913 | ae6be1b604a64f6f7886d2f8cd98c787fa5c8be1e82428b85fa4f46bf942df5f |
+| حزمة Android للاختبار [Covenant-android-test](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51078922249/artifacts/17556567611) | 17556567611 | 8255769336d79b2a82e6de3b6b9c05c534800a4cb54430f4f191fb4d38f4bde5 |
+| حزمة Windows للاختبار [Covenant-windows-test](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51078922249/artifacts/17555554248) | 17555554248 | 73f6f9c8c3a1d41de299970dcf80050e6cf13f0686f89b8196692841381f1c18 |
+| نتائج Android runtime [API 29](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51078922249/artifacts/17556924100) | 17556924100 | d9f0f207ccb147d8b156403bea965a0ad318540545cfc6b3004c767cb7b7a4e7 |
+| نتائج Android runtime [API 36](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51078922249/artifacts/17557891283) | 17557891283 | 0aa5bed74055d74995151cdd8558788e6301cd0538b93c223e117a5544c0f95b |
+| Android JVM tests [evidence](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51078922249/artifacts/17556117420) | 17556117420 | 294a47d526ce1aeac8aec3550ae89a322da09e8ba32125c5d805d3425ef30924 |
+| مرجع Python [protocol evidence](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51078922249/artifacts/17554837459) | 17554837459 | b7ab8d3f922926892553478e62555cbb28a9eecc0402f150d37d69bcf5894d61 |
+| Windows runtime [evidence](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51078922249/artifacts/17554084250) | 17554084250 | f2c09117f5d2dc37cea4699b967b10b8a1f5d2ac376a80a775ced047a5c5e52a |
 
 تتحقق بوابة Android من 20 اختبار instrumentation: GuardianRuntimeTest (9)، وPairingCredentialStoreTest (5)، وFaceIdentityStoreTest (3)، وFaceModelArtifactsTest (3). أظهرت سجلات API 29 و36 20/20 و0 skipped و0 failed لكل مستوى. سجلات المحاكيات المحلية .ci-api29.zip و.ci-api36.zip قديمة ولا تعد دليلًا بديلًا: تقرير API 29 فيها يحتوي 8 اختبارات فقط، وتقرير API 36 يحتوي 8 اختبارات منها فشل واحد.
 
-في CI #59 نُشرت حزم الاختبار باسمَي Covenant-android-test وCovenant-windows-test بعد نجاح جميع الوظائف السابقة. تحتوي الحزم على SHA256SUMS لبصمة التطبيق وBUILD-METADATA.txt لرقم التشغيل والـcommit المصدر. تنتهي صلاحية الحزم والأدلة في 2027-03-22. هذه حزم اختبار من فرع التطوير؛ workflow لا ينشئ GitHub Release ولا حزمًا نهائية.
+في CI #60 نُشرت حزم الاختبار باسمَي Covenant-android-test وCovenant-windows-test بعد نجاح جميع الوظائف السابقة. تحتوي الحزم على SHA256SUMS لبصمة التطبيق وBUILD-METADATA.txt لرقم التشغيل والـcommit المصدر. تنتهي صلاحية الحزم والأدلة في 2027-03-22. هذه حزم اختبار من فرع التطوير؛ workflow لا ينشئ GitHub Release ولا حزمًا نهائية.
 
 ## التحقق المحلي
 
