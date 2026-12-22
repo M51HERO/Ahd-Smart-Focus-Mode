@@ -44,14 +44,22 @@ import java.util.concurrent.TimeUnit
 class MainActivity : ComponentActivity() {
     private val prefs by lazy { getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE) }
     private val admin by lazy { ComponentName(this, CovenantDeviceAdminReceiver::class.java) }
+    private val faceStore by lazy { FaceIdentityStore(this) }
+    private val facePipeline: FaceCapturePipeline = UnavailableFaceCapturePipeline()
     private var state by mutableStateOf(GuardianState(false, false, false, false, "لم تصل نبضة بعد", emptyList()))
     private var cameraPreviewActive by mutableStateOf(false)
+    private var faceStatus by mutableStateOf("")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        faceStatus = if (faceStore.hasOwnerTemplate()) {
+            "قالب المالك مشفّر ومحفوظ؛ نموذج الوجه غير مثبت للتحقق بالكاميرا"
+        } else {
+            "لم تُسجّل هوية المالك؛ نموذج الوجه غير مثبت"
+        }
         refresh()
         scheduleMonitor()
-        setContent { CovenantTheme { CovenantScreen(state, ::enableAdmin, ::lockNow, ::startGuardian, ::stopGuardian, ::startCameraPreview, ::stopCameraPreview, ::onCameraError, ::refresh) } }
+        setContent { CovenantTheme { CovenantScreen(state, faceStatus, ::enableAdmin, ::lockNow, ::startGuardian, ::stopGuardian, ::startCameraPreview, ::stopCameraPreview, ::onCameraError, ::verifyOwnerFace, ::enrollOwnerFace, ::refresh) } }
     }
 
     override fun onResume() {
@@ -116,6 +124,38 @@ class MainActivity : ComponentActivity() {
         cameraPreviewActive = false
         record("camera_preview_failed:$error")
         refresh()
+    }
+
+    private fun verifyOwnerFace() {
+        val verification = facePipeline.captureEmbedding().fold(
+            onSuccess = faceStore::verifyOwner,
+            onFailure = { FaceVerification(FaceDecision.UNVERIFIABLE, reason = it.message ?: "face_capture_failed") },
+        )
+        faceStatus = faceStatusText(verification)
+        record("face_verification:${verification.decision}:${verification.reason}")
+        refresh()
+    }
+
+    private fun enrollOwnerFace() {
+        val result = facePipeline.captureEmbedding().fold(
+            onSuccess = faceStore::enrollOwner,
+            onFailure = { Result.failure(it) },
+        )
+        if (result.isSuccess) {
+            faceStatus = "تم حفظ قالب المالك مشفّرًا"
+            record("face_owner_enrolled")
+        } else {
+            val reason = result.exceptionOrNull()?.message ?: "face_capture_failed"
+            faceStatus = "تعذّر تسجيل المالك: $reason"
+            record("face_enrollment_unavailable:$reason")
+        }
+        refresh()
+    }
+
+    private fun faceStatusText(verification: FaceVerification): String = when (verification.decision) {
+        FaceDecision.OWNER -> "النتيجة: المالك (درجة ${"%.3f".format(verification.score ?: 0f)})"
+        FaceDecision.NOT_OWNER -> "النتيجة: ليس المالك (درجة ${"%.3f".format(verification.score ?: 0f)})"
+        FaceDecision.UNVERIFIABLE -> "النتيجة: غير قابلة للتحقق (${verification.reason})"
     }
 
     override fun onRequestPermissionsResult(code: Int, permissions: Array<String>, results: IntArray) {
@@ -205,6 +245,7 @@ private data class GuardianState(
 @Composable
 private fun CovenantScreen(
     state: GuardianState,
+    faceStatus: String,
     enableAdmin: () -> Unit,
     lockNow: () -> Unit,
     start: () -> Unit,
@@ -212,6 +253,8 @@ private fun CovenantScreen(
     startCamera: () -> Unit,
     stopCamera: () -> Unit,
     cameraError: (String) -> Unit,
+    verifyOwnerFace: () -> Unit,
+    enrollOwnerFace: () -> Unit,
     refresh: () -> Unit,
 ) {
     LazyColumn(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -242,6 +285,19 @@ private fun CovenantScreen(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(lockNow, Modifier.weight(1f)) { Text("قفل الآن") }
                     OutlinedButton(refresh, Modifier.weight(1f)) { Text("تحديث") }
+                }
+            }
+        }
+        item {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("هوية المالك", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text(faceStatus)
+                    Text("لا يُقفل الجهاز تلقائيًا قبل تثبيت نماذج YuNet/SFace ومعايرة التحقق ميدانيًا.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(enrollOwnerFace, Modifier.weight(1f)) { Text("تسجيل المالك") }
+                        OutlinedButton(verifyOwnerFace, Modifier.weight(1f)) { Text("فحص الهوية") }
+                    }
                 }
             }
         }
