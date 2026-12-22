@@ -14,10 +14,12 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.util.Log
+import androidx.core.app.ServiceCompat
 
 class HeartbeatService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private var timezoneReceiverRegistered = false
+    private var foregroundStarted = false
     private val timezoneReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == Intent.ACTION_TIMEZONE_CHANGED) {
@@ -33,24 +35,32 @@ class HeartbeatService : Service() {
     override fun onCreate() {
         super.onCreate()
         createChannel()
-        try {
-            val notification = buildNotification("خدمة العهد تعمل؛ النبضة تتجدد كل 30 ثانية")
-            if (Build.VERSION.SDK_INT >= 34) startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-            else if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_NONE)
-            else startForeground(NOTIFICATION_ID, notification)
-            // Keep an explicit record as well: API 36 can accept the foreground
-            // transition while omitting the service notification from activeNotifications.
-            getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification)
-            registerTimezoneReceiver()
-            record("service_created")
-            handler.post(tick)
-        } catch (error: Exception) {
-            record(String.format("service_foreground_failed:%s", error.javaClass.simpleName))
-            stopSelf()
-        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!foregroundStarted) {
+            try {
+                val notification = buildNotification("خدمة العهد تعمل؛ النبضة تتجدد كل 30 ثانية")
+                val foregroundServiceType = when {
+                    Build.VERSION.SDK_INT >= 34 -> ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                    Build.VERSION.SDK_INT >= 29 -> ServiceInfo.FOREGROUND_SERVICE_TYPE_NONE
+                    else -> 0
+                }
+                ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, foregroundServiceType)
+                foregroundStarted = true
+            } catch (error: Exception) {
+                getSharedPreferences(MainActivity.STATE_PREFS, MODE_PRIVATE)
+                    .edit().putBoolean(MainActivity.KEY_SERVICE_RUNNING, false).apply()
+                record(String.format("service_foreground_failed:%s", error.javaClass.simpleName))
+                Log.e(TAG, "foreground promotion failed", error)
+                stopSelf(startId)
+                return START_NOT_STICKY
+            }
+
+            registerTimezoneReceiver()
+            record("service_created")
+            handler.post(tick)
+        }
         getSharedPreferences(MainActivity.STATE_PREFS, MODE_PRIVATE).edit().putBoolean(MainActivity.KEY_SERVICE_RUNNING, true).apply()
         record("service_started")
         return START_NOT_STICKY
