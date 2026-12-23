@@ -25,7 +25,8 @@ REQUIRED_TESTS_BY_CLASS = {
     "io.github.m51hero.covenant.FaceIdentityStoreTest": {
         "encryptedOwnerTemplateProducesOwnerAndNotOwnerDecisions",
         "missingOrInvalidEmbeddingIsUnverifiable",
-        "faceUiReportsUnavailableModelsWithoutSavingOrLocking",
+        "templatesFromDifferentModelContractsAreUnverifiable",
+        "faceUiKeepsEnrollmentAndVerificationDisabledUntilPipelineIsReady",
     },
     "io.github.m51hero.covenant.FaceModelArtifactsTest": {
         "catalogPinsImmutableSourcesLicensesAndFileDigests",

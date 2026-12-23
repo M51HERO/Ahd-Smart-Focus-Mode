@@ -3,6 +3,7 @@ package io.github.m51hero.covenant
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -25,7 +26,7 @@ class FaceIdentityStoreTest {
 
     @Before
     fun resetTemplate() {
-        store = FaceIdentityStore(InstrumentationRegistry.getInstrumentation().targetContext)
+        store = FaceIdentityStore(InstrumentationRegistry.getInstrumentation().targetContext, TEST_MODEL_CONTRACT)
         store.clearOwnerTemplate()
     }
 
@@ -46,7 +47,7 @@ class FaceIdentityStoreTest {
 
     @Test
     fun missingOrInvalidEmbeddingIsUnverifiable() {
-        val missing = FaceIdentityStore(InstrumentationRegistry.getInstrumentation().targetContext).verifyOwner(floatArrayOf(1f, 0f))
+        val missing = FaceIdentityStore(InstrumentationRegistry.getInstrumentation().targetContext, TEST_MODEL_CONTRACT).verifyOwner(floatArrayOf(1f, 0f))
         assertEquals(FaceDecision.UNVERIFIABLE, missing.decision)
 
         assertTrue(store.enrollOwner(floatArrayOf(0f, 0f)).isFailure)
@@ -54,13 +55,26 @@ class FaceIdentityStoreTest {
     }
 
     @Test
-    fun faceUiReportsUnavailableModelsWithoutSavingOrLocking() {
+    fun templatesFromDifferentModelContractsAreUnverifiable() {
+        assertTrue(store.enrollOwner(floatArrayOf(1f, 0f, 0f, 0f)).isSuccess)
+        val replacementBackend = FaceIdentityStore(InstrumentationRegistry.getInstrumentation().targetContext, "different-model-preprocessing-v1")
+
+        assertEquals(FaceDecision.UNVERIFIABLE, replacementBackend.verifyOwner(floatArrayOf(1f, 0f, 0f, 0f)).decision)
+        assertEquals("model_contract_mismatch", replacementBackend.verifyOwner(floatArrayOf(1f, 0f, 0f, 0f)).reason)
+    }
+
+    @Test
+    fun faceUiKeepsEnrollmentAndVerificationDisabledUntilPipelineIsReady() {
         ActivityScenario.launch(MainActivity::class.java).use {
-            compose.onNodeWithText("تسجيل المالك").performScrollTo().performClick()
-            compose.onNodeWithText("تعذّر تسجيل المالك: face_models_not_installed").assertIsDisplayed()
-            compose.onNodeWithText("فحص الهوية").performScrollTo().performClick()
-            compose.onNodeWithText("النتيجة: غير قابلة للتحقق (face_models_not_installed)").assertIsDisplayed()
+            compose.onNodeWithText("هوية المالك").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("تسجيل المالك").assertIsNotEnabled()
+            compose.onNodeWithText("فحص الهوية").assertIsNotEnabled()
+            compose.onNodeWithText("التقاط الوجه غير متاح حتى اعتماد مصدر الأوزان وتنفيذ الاستدلال ومعايرته ميدانيًا. لن يُقفل الجهاز تلقائيًا.").assertIsDisplayed()
         }
         assertFalse(store.hasOwnerTemplate())
+    }
+
+    companion object {
+        private const val TEST_MODEL_CONTRACT = "synthetic-test-v1"
     }
 }

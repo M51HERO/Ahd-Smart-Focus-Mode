@@ -28,11 +28,11 @@ data class FaceVerification(
 /**
  * Encrypted owner-template storage and embedding comparison.
  *
- * The camera/model pipeline supplies embeddings later. Until YuNet/SFace assets
- * are installed and field-calibrated, callers must report UNVERIFIABLE rather
- * than guessing an identity or locking the device.
+ * The camera/model pipeline supplies embeddings later. Templates are bound to
+ * the exact model and preprocessing contract that produced them, so a backend
+ * change cannot compare incompatible embeddings.
  */
-class FaceIdentityStore(context: Context) {
+class FaceIdentityStore(context: Context, private val modelContractId: String?) {
     private val preferences: SharedPreferences =
         context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
 
@@ -43,12 +43,16 @@ class FaceIdentityStore(context: Context) {
     }
 
     fun enrollOwner(embedding: FloatArray): Result<Unit> = runCatching {
+        val contractId = requireNotNull(modelContractId?.takeIf(String::isNotBlank)) {
+            "face_model_contract_unavailable"
+        }
         val normalized = normalize(embedding)
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, secretKey())
         val payload = ByteArrayOutputStream().use { output ->
             DataOutputStream(output).use { data ->
                 data.writeInt(FORMAT_VERSION)
+                data.writeUTF(contractId)
                 data.writeInt(normalized.size)
                 normalized.forEach(data::writeFloat)
             }
@@ -66,14 +70,17 @@ class FaceIdentityStore(context: Context) {
     }
 
     fun verifyOwner(embedding: FloatArray): FaceVerification {
-        val template = runCatching { decryptTemplate() }.getOrNull()
+        val stored = runCatching { decryptTemplate() }.getOrNull()
             ?: return FaceVerification(FaceDecision.UNVERIFIABLE, reason = "owner_template_missing_or_unreadable")
+        if (modelContractId.isNullOrBlank() || stored.contractId != modelContractId) {
+            return FaceVerification(FaceDecision.UNVERIFIABLE, reason = "model_contract_mismatch")
+        }
         val candidate = runCatching { normalize(embedding) }.getOrNull()
             ?: return FaceVerification(FaceDecision.UNVERIFIABLE, reason = "candidate_embedding_invalid")
-        if (template.size != candidate.size) {
+        if (stored.embedding.size != candidate.size) {
             return FaceVerification(FaceDecision.UNVERIFIABLE, reason = "embedding_dimension_mismatch")
         }
-        val score = cosine(template, candidate)
+        val score = cosine(stored.embedding, candidate)
         return FaceVerification(
             decision = if (score >= OWNER_THRESHOLD) FaceDecision.OWNER else FaceDecision.NOT_OWNER,
             score = score,
@@ -81,7 +88,9 @@ class FaceIdentityStore(context: Context) {
         )
     }
 
-    private fun decryptTemplate(): FloatArray {
+    private data class StoredTemplate(val contractId: String, val embedding: FloatArray)
+
+    private fun decryptTemplate(): StoredTemplate {
         val encoded = preferences.getString(TEMPLATE_KEY, null)
             ?: error("owner template missing")
         val stored = Base64.decode(encoded, Base64.NO_WRAP)
@@ -97,9 +106,11 @@ class FaceIdentityStore(context: Context) {
         val payload = cipher.doFinal(encrypted)
         DataInputStream(ByteArrayInputStream(payload)).use { data ->
             require(data.readInt() == FORMAT_VERSION) { "unsupported template format" }
+            val contractId = data.readUTF()
+            require(contractId.isNotBlank()) { "invalid model contract id" }
             val size = data.readInt()
             require(size in 1..MAX_EMBEDDING_SIZE) { "invalid template size" }
-            return FloatArray(size) { data.readFloat() }
+            return StoredTemplate(contractId, FloatArray(size) { data.readFloat() })
         }
     }
 
@@ -138,7 +149,7 @@ class FaceIdentityStore(context: Context) {
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
         private const val TAG_BITS = 128
-        private const val FORMAT_VERSION = 1
+        private const val FORMAT_VERSION = 2
         private const val MAX_EMBEDDING_SIZE = 4096
         const val OWNER_THRESHOLD = 0.80f
     }

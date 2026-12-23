@@ -8,6 +8,18 @@
 
 اجتاز CI #61 أيضًا كل الوظائف على commit 9e1d63cd8f98de1330e3fd608ea583cff7d62b48 بعد تحديث ملفات الحالة، بما فيها اختبارا API 29 و36 وبوابة نشر الحزم. [تشغيل CI #61](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51084825313). تبقى روابط وبصمات الحزم المسجلة هنا من CI #60، الذي كان مصدر بيانات هذا التحديث.
 
+اجتاز CI #62 كل الوظائف على commit c709ca95fc069c80a4a57c93402eb6dc2a2034e8: 20/20 اختبار Android على API 29 و36 بلا تخطٍّ أو فشل، ونجاح بناء Android/JVM وWindows/runtime وPython، ثم نشر حزمتَي الاختبار. [تشغيل CI #62](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51090214437). هذه الأدلة تسبق تعديل عقد القالب modelContractId؛ يلزم تشغيل CI تالٍ لتأكيد ذلك التغيير.
+
+| حزمة أو دليل CI #62 | Artifact ID | SHA-256 للأرشيف |
+|---|---:|---|
+| حزمة Android للاختبار [Covenant-android-test](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51090214437/artifacts/17560309867) | 17560309867 | fa59122efbfd1779c941e1d183c027290dcbb95019e996627f4c5e4d6bebed8c |
+| حزمة Windows للاختبار [Covenant-windows-test](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51090214437/artifacts/17562088158) | 17562088158 | 54471f671479d356dd1dd5c4c356ca7d7ad8191ca888eed5415f41230a5403a6 |
+| نتائج Android runtime [API 29](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51090214437/artifacts/17560374745) | 17560374745 | 946d07e178e2af25e5d1748419c354f8e099bc74ea2465e8fb7b3c41e62725d9 |
+| نتائج Android runtime [API 36](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51090214437/artifacts/17563000467) | 17563000467 | f073df2a94ce6e75c8974f65184ed6a62e1d1a67c28cf05ce54c07a4ce6330c1 |
+| Android JVM tests [evidence](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51090214437/artifacts/17558714758) | 17558714758 | 0376bb8b911c9a72fc72c7570821c8866ab6f480118a9217f98808d1f47aefee |
+| Python [protocol evidence](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51090214437/artifacts/17560013905) | 17560013905 | 7dbf31e19ef76cebe8a02367ee94c88f5a466832bb679a42b67222c3a7f309c2 |
+| Windows runtime [evidence](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51090214437/artifacts/17560537723) | 17560537723 | 9a788464e1152ece2a7724007234f4ecda252f705a056451f17d0f9ca8ee09bc |
+
 | حزمة أو دليل CI #60 | Artifact ID | SHA-256 للأرشيف |
 |---|---:|---|
 | حزمة Android للاختبار [Covenant-android-test](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51078922249/artifacts/17556567611) | 17556567611 | 8255769336d79b2a82e6de3b6b9c05c534800a4cb54430f4f191fb4d38f4bde5 |
@@ -18,9 +30,9 @@
 | مرجع Python [protocol evidence](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51078922249/artifacts/17554837459) | 17554837459 | b7ab8d3f922926892553478e62555cbb28a9eecc0402f150d37d69bcf5894d61 |
 | Windows runtime [evidence](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51078922249/artifacts/17554084250) | 17554084250 | f2c09117f5d2dc37cea4699b967b10b8a1f5d2ac376a80a775ced047a5c5e52a |
 
-تتحقق بوابة Android من 20 اختبار instrumentation: GuardianRuntimeTest (9)، وPairingCredentialStoreTest (5)، وFaceIdentityStoreTest (3)، وFaceModelArtifactsTest (3). أظهرت سجلات API 29 و36 20/20 و0 skipped و0 failed لكل مستوى. سجلات المحاكيات المحلية .ci-api29.zip و.ci-api36.zip قديمة ولا تعد دليلًا بديلًا: تقرير API 29 فيها يحتوي 8 اختبارات فقط، وتقرير API 36 يحتوي 8 اختبارات منها فشل واحد.
+تتحقق بوابة Android في CI #62 من 20 اختبار instrumentation: GuardianRuntimeTest (9)، وPairingCredentialStoreTest (5)، وFaceIdentityStoreTest (3)، وFaceModelArtifactsTest (3). أظهرت سجلات API 29 و36 20/20 و0 skipped و0 failed لكل مستوى. أضيف بعد #62 اختبار رابع لـFaceIdentityStoreTest للتحقق من رفض تبديل عقد النموذج؛ ينتظر CI التالي لتأكيد إجمالي 21 اختبارًا. سجلات المحاكيات المحلية .ci-api29.zip و.ci-api36.zip قديمة ولا تعد دليلًا بديلًا: تقرير API 29 فيها يحتوي 8 اختبارات فقط، وتقرير API 36 يحتوي 8 اختبارات منها فشل واحد.
 
-في CI #60 نُشرت حزم الاختبار باسمَي Covenant-android-test وCovenant-windows-test بعد نجاح جميع الوظائف السابقة. تحتوي الحزم على SHA256SUMS لبصمة التطبيق وBUILD-METADATA.txt لرقم التشغيل والـcommit المصدر. تنتهي صلاحية الحزم والأدلة في 2027-03-22. هذه حزم اختبار من فرع التطوير؛ workflow لا ينشئ GitHub Release ولا حزمًا نهائية.
+في CI #62 نُشرت أحدث حزم الاختبار المسجلة هنا باسمَي Covenant-android-test وCovenant-windows-test بعد نجاح جميع الوظائف السابقة. تحتوي الحزم على SHA256SUMS لبصمة التطبيق وBUILD-METADATA.txt لرقم التشغيل والـcommit المصدر. تنتهي صلاحية الحزم والأدلة في 2027-03-22. هذه حزم اختبار من فرع التطوير؛ workflow لا ينشئ GitHub Release ولا حزمًا نهائية.
 
 ## التحقق المحلي
 

@@ -44,8 +44,8 @@ import java.util.concurrent.TimeUnit
 class MainActivity : ComponentActivity() {
     private val prefs by lazy { getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE) }
     private val admin by lazy { ComponentName(this, CovenantDeviceAdminReceiver::class.java) }
-    private val faceStore by lazy { FaceIdentityStore(this) }
     private val facePipeline: FaceCapturePipeline = UnavailableFaceCapturePipeline()
+    private val faceStore by lazy { FaceIdentityStore(this, facePipeline.modelContractId) }
     private var state by mutableStateOf(GuardianState(false, false, false, false, "لم تصل نبضة بعد", emptyList()))
     private var cameraPreviewActive by mutableStateOf(false)
     private var faceStatus by mutableStateOf("")
@@ -59,7 +59,7 @@ class MainActivity : ComponentActivity() {
         }
         refresh()
         scheduleMonitor()
-        setContent { CovenantTheme { CovenantScreen(state, faceStatus, ::enableAdmin, ::lockNow, ::startGuardian, ::stopGuardian, ::startCameraPreview, ::stopCameraPreview, ::onCameraError, ::verifyOwnerFace, ::enrollOwnerFace, ::refresh) } }
+        setContent { CovenantTheme { CovenantScreen(state, faceStatus, facePipeline.isReady, ::enableAdmin, ::lockNow, ::startGuardian, ::stopGuardian, ::startCameraPreview, ::stopCameraPreview, ::onCameraError, ::verifyOwnerFace, ::enrollOwnerFace, ::refresh) } }
     }
 
     override fun onResume() {
@@ -246,6 +246,7 @@ private data class GuardianState(
 private fun CovenantScreen(
     state: GuardianState,
     faceStatus: String,
+    facePipelineReady: Boolean,
     enableAdmin: () -> Unit,
     lockNow: () -> Unit,
     start: () -> Unit,
@@ -293,10 +294,10 @@ private fun CovenantScreen(
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("هوية المالك", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     Text(faceStatus)
-                    Text("لا يُقفل الجهاز تلقائيًا قبل تثبيت نماذج YuNet/SFace ومعايرة التحقق ميدانيًا.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("التقاط الوجه غير متاح حتى اعتماد مصدر الأوزان وتنفيذ الاستدلال ومعايرته ميدانيًا. لن يُقفل الجهاز تلقائيًا.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(enrollOwnerFace, Modifier.weight(1f)) { Text("تسجيل المالك") }
-                        OutlinedButton(verifyOwnerFace, Modifier.weight(1f)) { Text("فحص الهوية") }
+                        Button(enrollOwnerFace, Modifier.weight(1f), enabled = facePipelineReady) { Text("تسجيل المالك") }
+                        OutlinedButton(verifyOwnerFace, Modifier.weight(1f), enabled = facePipelineReady) { Text("فحص الهوية") }
                     }
                 }
             }
