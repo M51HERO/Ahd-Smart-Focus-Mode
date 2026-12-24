@@ -263,7 +263,7 @@ internal static class RuntimeSmokeCheck
         var responseSequence = verified.Message.Sequence;
         var manifestHash = verified.Message.Payload.GetProperty("manifestHash").GetString();
         using var ackPayload = JsonDocument.Parse(
-            $"""{{"ackSequence":{responseSequence},"manifestHash":"{manifestHash}"}}""");
+            $"{{\"ackSequence\":{responseSequence},\"manifestHash\":\"{manifestHash}\"}}");
         var ack = new Covenant.Bridge.BridgeMessage(
             "phone_to_pc", "ack", pairId, 2, Enumerable.Repeat((byte)0x61, 16).ToArray(), ackPayload.RootElement.Clone());
         var ackResponse = processor.ProcessAsync(ack, credentials, CancellationToken.None).GetAwaiter().GetResult();
