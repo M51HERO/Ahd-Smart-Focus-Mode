@@ -257,8 +257,30 @@ internal static class RuntimeSmokeCheck
             "bridge_processor_response_signature", "The processor response verifies against the active pairing generation.", checks);
 
         var repeated = processor.ProcessAsync(request, credentials, CancellationToken.None).GetAwaiter().GetResult();
-        Require(repeated.StatusCode == 204,
-            "bridge_processor_replay", "A repeated poll is rejected after the first transactional application.", checks);
+        VerifyBridgeError(repeated, "replay_detected", secret, pairId, "bridge_processor_replay", checks);
+
+        using var stalePayload = JsonDocument.Parse(
+            """{"dayId":"2031-05-14","manifestHash":null,"requestedTaskIds":[],"zoneId":"UTC"}""");
+        var stale = processor.ProcessAsync(new Covenant.Bridge.BridgeMessage(
+            "phone_to_pc", "poll_request", pairId, 1, Enumerable.Repeat((byte)0x52, 16).ToArray(), stalePayload.RootElement.Clone()),
+            credentials, CancellationToken.None).GetAwaiter().GetResult();
+        VerifyBridgeError(stale, "stale_sequence", secret, pairId, "bridge_processor_stale_sequence", checks);
+
+        using var wrongDayPayload = JsonDocument.Parse(
+            """{"dayId":"2031-05-13","manifestHash":null,"requestedTaskIds":[],"zoneId":"UTC"}""");
+        var wrongDayRequest = new Covenant.Bridge.BridgeMessage(
+            "phone_to_pc", "poll_request", pairId, 3, Enumerable.Repeat((byte)0x53, 16).ToArray(), wrongDayPayload.RootElement.Clone());
+        var wrongDay = processor.ProcessAsync(wrongDayRequest, credentials, CancellationToken.None).GetAwaiter().GetResult();
+        VerifyBridgeError(wrongDay, "invalid_message", secret, pairId, "bridge_processor_day_mismatch", checks);
+        var repeatedWrongDay = processor.ProcessAsync(wrongDayRequest, credentials, CancellationToken.None).GetAwaiter().GetResult();
+        VerifyBridgeError(repeatedWrongDay, "replay_detected", secret, pairId, "bridge_processor_day_replay", checks);
+
+        using var invalidPayload = JsonDocument.Parse(
+            $"""{{"dayId":"2031-05-14","manifestHash":null,"requestedTaskIds":["{task.Id}"],"zoneId":"UTC"}}""");
+        var invalid = processor.ProcessAsync(new Covenant.Bridge.BridgeMessage(
+            "phone_to_pc", "poll_request", pairId, 4, Enumerable.Repeat((byte)0x54, 16).ToArray(), invalidPayload.RootElement.Clone()),
+            credentials, CancellationToken.None).GetAwaiter().GetResult();
+        VerifyBridgeError(invalid, "invalid_message", secret, pairId, "bridge_processor_invalid_message", checks);
 
         var responseSequence = verified.Message.Sequence;
         var manifestHash = verified.Message.Payload.GetProperty("manifestHash").GetString();
@@ -269,6 +291,29 @@ internal static class RuntimeSmokeCheck
         var ackResponse = processor.ProcessAsync(ack, credentials, CancellationToken.None).GetAwaiter().GetResult();
         Require(ackResponse.StatusCode == 204,
             "bridge_processor_ack", "A valid ACK is applied transactionally and returns no body.", checks);
+
+        using var badAckPayload = JsonDocument.Parse(
+            $"""{{"ackSequence":{responseSequence + 100},"manifestHash":"{manifestHash}"}}""");
+        var badAck = processor.ProcessAsync(new Covenant.Bridge.BridgeMessage(
+            "phone_to_pc", "ack", pairId, 3, Enumerable.Repeat((byte)0x62, 16).ToArray(), badAckPayload.RootElement.Clone()),
+            credentials, CancellationToken.None).GetAwaiter().GetResult();
+        VerifyBridgeError(badAck, "manifest_mismatch", secret, pairId, "bridge_processor_ack_manifest_mismatch", checks);
+    }
+
+    private static Covenant.Bridge.BridgeMessage? VerifyBridgeError(
+        Covenant.Bridge.BridgeSignedResponse response, string expectedCode, byte[] secret, byte[] pairId,
+        string checkName, ConcurrentQueue<CheckResult> checks)
+    {
+        Require(response.Body is not null && response.Signature is not null,
+            checkName, $"A rejected bridge message returns a signed {expectedCode} error.", checks);
+        if (response.Body is null || response.Signature is null) return null;
+
+        var verified = Covenant.Bridge.ProtocolV1MessageVerifier.Verify(
+            response.Body, response.Signature, secret, pairId, "pc_to_phone");
+        var valid = verified.IsValid && verified.Message!.MessageType == "error" &&
+                    verified.Message.Payload.GetProperty("code").GetString() == expectedCode;
+        Require(valid, $"{checkName}_signature", $"The signed bridge error contains code {expectedCode}.", checks);
+        return verified.Message;
     }
 
     private static async Task CheckWindowAsync(
