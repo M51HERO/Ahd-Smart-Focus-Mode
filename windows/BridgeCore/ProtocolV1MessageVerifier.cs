@@ -146,6 +146,41 @@ public static class ProtocolV1MessageVerifier
         return EncodeBase64Url(digest);
     }
 
+    /// <summary>Builds and signs a canonical protocol envelope using one pairing generation.</summary>
+    public static BridgeSignedResponse CreateSignedMessage(
+        BridgePairCredentials credentials,
+        string messageType,
+        ulong sequence,
+        ReadOnlySpan<byte> nonce,
+        JsonElement payload)
+    {
+        ArgumentNullException.ThrowIfNull(credentials);
+        if (messageType is not ("poll_response" or "error"))
+            throw new ArgumentException("Only response message types may be emitted by the PC.", nameof(messageType));
+        if (sequence == 0) throw new ArgumentOutOfRangeException(nameof(sequence));
+        if (nonce.Length != 16) throw new ArgumentException("Nonce must be 16 bytes.", nameof(nonce));
+        if (payload.ValueKind != JsonValueKind.Object) throw new ArgumentException("Payload must be an object.", nameof(payload));
+
+        using var stream = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(stream))
+        {
+            writer.WriteStartObject();
+            writer.WriteNumber("version", 1);
+            writer.WriteString("messageType", messageType);
+            writer.WriteString("direction", "pc_to_phone");
+            writer.WriteString("pairId", EncodeBase64Url(credentials.PairId));
+            writer.WriteNumber("sequence", sequence);
+            writer.WriteString("nonce", EncodeBase64Url(nonce));
+            writer.WritePropertyName("payload");
+            payload.WriteTo(writer);
+            writer.WriteEndObject();
+        }
+
+        using var document = JsonDocument.Parse(stream.ToArray());
+        var body = CanonicalJson(document.RootElement);
+        return new BridgeSignedResponse(body, Sign(credentials.Secret, "pc_to_phone", body));
+    }
+
     public static string EncodeBase64Url(ReadOnlySpan<byte> bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
     private static MessageVerificationResult Invalid() => new(MessageVerificationFailure.InvalidMessage, null);

@@ -208,6 +208,7 @@ internal static class RuntimeSmokeCheck
             CheckLegacyTaskMigration(folder, checks);
             CheckLegacyFrozenPlanCompatibility(folder, checks);
             CheckBridgeInbound(Path.Combine(folder, "bridge-inbound.db"), checks);
+            CheckBridgeRequestProcessor(Path.Combine(folder, "bridge-processor.db"), checks);
 
             var cascadeDay = day.AddDays(1);
             var disposable = reloadedStore.AddTask("Cascade probe", "Personal", false);
@@ -224,6 +225,50 @@ internal static class RuntimeSmokeCheck
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
         }
+    }
+
+    private static void CheckBridgeRequestProcessor(string database, ConcurrentQueue<CheckResult> checks)
+    {
+        var day = new DateOnly(2031, 5, 14);
+        var now = new DateTimeOffset(2031, 5, 14, 12, 0, 0, TimeSpan.Zero);
+        var pairId = Enumerable.Repeat((byte)0x31, 16).ToArray();
+        var secret = Enumerable.Repeat((byte)0x41, 32).ToArray();
+        var nonce = Enumerable.Repeat((byte)0x51, 16).ToArray();
+        var store = new TaskStore(database);
+        var task = store.AddTask("Bridge processor task", "Work", true);
+        store.SaveTomorrowPlan(day, [task.Id]);
+        store.FreezeManifest(day, "UTC");
+
+        using var credentials = new Covenant.Bridge.BridgePairCredentials(secret, pairId);
+        var processor = new TaskStoreBridgeRequestProcessor(store, () => now);
+        using var requestPayload = JsonDocument.Parse(
+            """{"dayId":"2031-05-14","manifestHash":null,"requestedTaskIds":[],"zoneId":"UTC"}""");
+        var request = new Covenant.Bridge.BridgeMessage(
+            "phone_to_pc", "poll_request", pairId, 1, nonce, requestPayload.RootElement.Clone());
+        var response = processor.ProcessAsync(request, credentials, CancellationToken.None).GetAwaiter().GetResult();
+        Require(response.Body is not null && response.Signature is not null,
+            "bridge_processor_poll_response", "A valid poll reaches TaskStore and returns a signed response.", checks);
+        if (response.Body is null || response.Signature is null) return;
+
+        var verified = Covenant.Bridge.ProtocolV1MessageVerifier.Verify(
+            response.Body, response.Signature, secret, pairId, "pc_to_phone");
+        Require(verified.IsValid && verified.Message!.MessageType == "poll_response" &&
+                verified.Message.Payload.GetProperty("dayId").GetString() == "2031-05-14",
+            "bridge_processor_response_signature", "The processor response verifies against the active pairing generation.", checks);
+
+        var repeated = processor.ProcessAsync(request, credentials, CancellationToken.None).GetAwaiter().GetResult();
+        Require(repeated.StatusCode == 204,
+            "bridge_processor_replay", "A repeated poll is rejected after the first transactional application.", checks);
+
+        var responseSequence = verified.Message.Sequence;
+        var manifestHash = verified.Message.Payload.GetProperty("manifestHash").GetString();
+        using var ackPayload = JsonDocument.Parse(
+            $"""{{"ackSequence":{responseSequence},"manifestHash":"{manifestHash}"}}""");
+        var ack = new Covenant.Bridge.BridgeMessage(
+            "phone_to_pc", "ack", pairId, 2, Enumerable.Repeat((byte)0x61, 16).ToArray(), ackPayload.RootElement.Clone());
+        var ackResponse = processor.ProcessAsync(ack, credentials, CancellationToken.None).GetAwaiter().GetResult();
+        Require(ackResponse.StatusCode == 204,
+            "bridge_processor_ack", "A valid ACK is applied transactionally and returns no body.", checks);
     }
 
     private static async Task CheckWindowAsync(

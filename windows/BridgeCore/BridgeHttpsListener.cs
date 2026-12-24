@@ -39,16 +39,91 @@ public sealed class BridgePairCredentials : IDisposable
     }
 }
 
-public sealed record BridgeSignedResponse(byte[] Body, string Signature);
+public sealed record BridgeSignedResponse(byte[]? Body, string? Signature, int StatusCode = 200)
+{
+    public static BridgeSignedResponse NoContent() => new(null, null, StatusCodes.Status204NoContent);
+}
 
 /// <summary>
 /// The implementation must durably check and record pair ID, nonce, and per-direction sequence before
-/// applying the message, and must preserve the protocol's transactional event rules. This project has no
-/// production implementation because the repository has no pairing/replay store yet.
+/// applying the message, and must preserve the protocol's transactional event rules. The credentials
+/// argument is the same generation snapshot that authenticated the request.
 /// </summary>
 public interface IBridgeRequestProcessor
 {
-    Task<BridgeSignedResponse> ProcessAsync(BridgeMessage message, CancellationToken cancellationToken);
+    Task<BridgeSignedResponse> ProcessAsync(
+        BridgeMessage message, BridgePairCredentials credentials, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// Serializes request authentication/application with pairing replacement. A request holds this gate
+/// from verification through response signing, so a replacement cannot race an authenticated message.
+/// </summary>
+public sealed class BridgePairGeneration : IDisposable
+{
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private BridgePairCredentials _credentials;
+    private bool _disposed;
+
+    public BridgePairGeneration(BridgePairCredentials credentials)
+    {
+        _credentials = credentials ?? throw new ArgumentNullException(nameof(credentials));
+    }
+
+    internal async Task<T> ExecuteAsync<T>(
+        Func<BridgePairCredentials, Task<T>> operation, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return await operation(_credentials).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>Replaces the active generation. The caller must not invoke this from ExecuteAsync.</summary>
+    public void Replace(BridgePairCredentials replacement)
+    {
+        ArgumentNullException.ThrowIfNull(replacement);
+        _gate.Wait();
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            var previous = _credentials;
+            _credentials = replacement;
+            previous.Dispose();
+        }
+        catch
+        {
+            replacement.Dispose();
+            throw;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public void Dispose()
+    {
+        _gate.Wait();
+        try
+        {
+            if (_disposed) return;
+            _disposed = true;
+            _credentials.Dispose();
+        }
+        finally
+        {
+            _gate.Release();
+            _gate.Dispose();
+        }
+    }
 }
 
 /// <summary>HTTPS-only PROTOCOL_V1 transport bound to one explicit private IPv4 address and TCP port.</summary>
@@ -56,9 +131,10 @@ public sealed class BridgeHttpsListener : IAsyncDisposable
 {
     private const int MaxBodyBytes = 64 * 1024;
     private readonly WebApplication _application;
-    private readonly BridgePairCredentials _pair;
+    private readonly BridgePairGeneration _pairGeneration;
     private readonly IBridgeRequestProcessor _processor;
     private readonly X509Certificate2 _certificate;
+    private readonly bool _ownsPairGeneration;
     private bool _started;
 
     public BridgeHttpsListener(
@@ -67,13 +143,35 @@ public sealed class BridgeHttpsListener : IAsyncDisposable
         X509Certificate2 certificate,
         BridgePairCredentials pair,
         IBridgeRequestProcessor processor)
+        : this(bindAddress, port, certificate, new BridgePairGeneration(pair), processor, true)
+    {
+    }
+
+    public BridgeHttpsListener(
+        IPAddress bindAddress,
+        int port,
+        X509Certificate2 certificate,
+        BridgePairGeneration pairGeneration,
+        IBridgeRequestProcessor processor)
+        : this(bindAddress, port, certificate, pairGeneration, processor, false)
+    {
+    }
+
+    private BridgeHttpsListener(
+        IPAddress bindAddress,
+        int port,
+        X509Certificate2 certificate,
+        BridgePairGeneration pairGeneration,
+        IBridgeRequestProcessor processor,
+        bool ownsPairGeneration)
     {
         LocalEndpointPolicy.Validate(bindAddress, port, certificate);
-        ArgumentNullException.ThrowIfNull(pair);
+        ArgumentNullException.ThrowIfNull(pairGeneration);
         ArgumentNullException.ThrowIfNull(processor);
-        _pair = pair;
+        _pairGeneration = pairGeneration;
         _processor = processor;
         _certificate = certificate;
+        _ownsPairGeneration = ownsPairGeneration;
         BindAddress = bindAddress;
         Port = port;
 
@@ -119,6 +217,7 @@ public sealed class BridgeHttpsListener : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await _application.DisposeAsync().ConfigureAwait(false);
+        if (_ownsPairGeneration) _pairGeneration.Dispose();
     }
 
     private async Task HandleRequestAsync(HttpContext context)
@@ -173,40 +272,55 @@ public sealed class BridgeHttpsListener : IAsyncDisposable
             return;
         }
 
-        var signatures = context.Request.Headers["X-Covenant-Signature"];
-        var verified = ProtocolV1MessageVerifier.Verify(body, signatures.Count == 1 ? signatures[0] : null, _pair.Secret, _pair.PairId, "phone_to_pc");
-        if (!verified.IsValid)
+        await _pairGeneration.ExecuteAsync(async pair =>
         {
-            if (verified.Failure == MessageVerificationFailure.Unauthorized)
-                await WriteGenericAsync(context, StatusCodes.Status401Unauthorized, "{\"code\":\"unauthorized\"}").ConfigureAwait(false);
-            else
-                await WriteGenericAsync(context, StatusCodes.Status400BadRequest, "{\"code\":\"invalid_message\"}").ConfigureAwait(false);
-            return;
-        }
-
-        try
-        {
-            var response = await _processor.ProcessAsync(verified.Message!, context.RequestAborted).ConfigureAwait(false);
-            var responseCheck = ProtocolV1MessageVerifier.Verify(response.Body, response.Signature, _pair.Secret, _pair.PairId, "pc_to_phone");
-            if (!responseCheck.IsValid || responseCheck.Message!.MessageType != "poll_response" && responseCheck.Message.MessageType != "error")
+            var signatures = context.Request.Headers["X-Covenant-Signature"];
+            var verified = ProtocolV1MessageVerifier.Verify(body, signatures.Count == 1 ? signatures[0] : null, pair.Secret, pair.PairId, "phone_to_pc");
+            if (!verified.IsValid)
             {
-                context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+                if (verified.Failure == MessageVerificationFailure.Unauthorized)
+                    await WriteGenericAsync(context, StatusCodes.Status401Unauthorized, "{\"code\":\"unauthorized\"}").ConfigureAwait(false);
+                else
+                    await WriteGenericAsync(context, StatusCodes.Status400BadRequest, "{\"code\":\"invalid_message\"}").ConfigureAwait(false);
                 return;
             }
-            context.Response.StatusCode = StatusCodes.Status200OK;
-            context.Response.ContentType = "application/json; charset=utf-8";
-            context.Response.ContentLength = response.Body.Length;
-            context.Response.Headers["X-Covenant-Signature"] = response.Signature;
-            await context.Response.Body.WriteAsync(response.Body, context.RequestAborted).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
-        {
-            // The client closed the single-request connection. Do not emit details or log message content.
-        }
-        catch
-        {
-            context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
-        }
+
+            try
+            {
+                var response = await _processor.ProcessAsync(verified.Message!, pair, context.RequestAborted).ConfigureAwait(false);
+                if (response.Body is null || response.Signature is null)
+                {
+                    if (response.StatusCode != StatusCodes.Status204NoContent)
+                    {
+                        context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+                        return;
+                    }
+
+                    context.Response.StatusCode = response.StatusCode;
+                    return;
+                }
+
+                var responseCheck = ProtocolV1MessageVerifier.Verify(response.Body, response.Signature, pair.Secret, pair.PairId, "pc_to_phone");
+                if (!responseCheck.IsValid || responseCheck.Message!.MessageType != "poll_response" && responseCheck.Message.MessageType != "error")
+                {
+                    context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+                    return;
+                }
+                context.Response.StatusCode = response.StatusCode;
+                context.Response.ContentType = "application/json; charset=utf-8";
+                context.Response.ContentLength = response.Body.Length;
+                context.Response.Headers["X-Covenant-Signature"] = response.Signature;
+                await context.Response.Body.WriteAsync(response.Body, context.RequestAborted).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+            {
+                // The client closed the single-request connection. Do not emit details or log message content.
+            }
+            catch
+            {
+                context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+            }
+        }, context.RequestAborted).ConfigureAwait(false);
     }
 
     private static bool IsRequiredContentType(string? contentType)

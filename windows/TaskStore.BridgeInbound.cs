@@ -26,6 +26,12 @@ internal sealed partial class TaskStore
     private const int MaxBridgePayloadBytes = 48 * 1024;
     private const int MaxReplyRangesPerPairDay = 128;
 
+    internal static DateOnly GetBridgeDay(string zoneId, DateTimeOffset now)
+    {
+        var zone = GetIanaTimeZone(zoneId);
+        return DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime);
+    }
+
     private static void EnsureBridgeInboundSchema(SqliteConnection connection)
     {
         using var command = connection.CreateCommand();
@@ -64,11 +70,9 @@ internal sealed partial class TaskStore
         if (manifestHash is null && requestedTaskIds.Count != 0)
             return new(BridgeInboundDecision.InvalidMessage);
 
-        TimeZoneInfo zone;
-        try { zone = GetIanaTimeZone(zoneId); }
+        DateOnly day;
+        try { day = GetBridgeDay(zoneId, now); }
         catch (ArgumentException) { return new(BridgeInboundDecision.InvalidMessage); }
-
-        var day = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime);
         var dayText = day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         using var connection = Open();
         using var transaction = BeginBridgeWrite(connection);
