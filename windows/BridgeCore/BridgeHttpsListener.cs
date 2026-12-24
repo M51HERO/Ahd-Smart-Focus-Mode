@@ -86,6 +86,22 @@ public sealed class BridgePairGeneration : IDisposable
         }
     }
 
+    internal async Task ExecuteAsync(
+        Func<BridgePairCredentials, Task> operation, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            await operation(_credentials).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
     /// <summary>Replaces the active generation. The caller must not invoke this from ExecuteAsync.</summary>
     public void Replace(BridgePairCredentials replacement)
     {
