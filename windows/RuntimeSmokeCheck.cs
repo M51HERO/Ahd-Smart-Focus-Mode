@@ -206,6 +206,7 @@ internal static class RuntimeSmokeCheck
 
             CheckLegacyTaskMigration(folder, checks);
             CheckLegacyFrozenPlanCompatibility(folder, checks);
+            CheckBridgeInbound(Path.Combine(folder, "bridge-inbound.db"), checks);
 
             var cascadeDay = day.AddDays(1);
             var disposable = reloadedStore.AddTask("Cascade probe", "Personal", false);
@@ -431,6 +432,176 @@ internal static class RuntimeSmokeCheck
 
         Require(rolledBackDecision == BridgeReplayDecision.Accepted,
             "bridge_replay_sqlite_atomic_rollback", "A surrounding task-write failure rolls replay state back, allowing the same request tuple to be retried.", checks);
+    }
+
+    private static void CheckBridgeInbound(string database, ConcurrentQueue<CheckResult> checks)
+    {
+        var store = new TaskStore(database);
+        var now = new DateTimeOffset(2031, 5, 14, 23, 30, 1, TimeSpan.Zero);
+        var day = new DateOnly(2031, 5, 15);
+        const string zone = "Asia/Tokyo";
+        var pair = new byte[16];
+        var otherPair = Enumerable.Repeat((byte)1, 16).ToArray();
+        static byte[] Nonce(byte value) => Enumerable.Repeat(value, 16).ToArray();
+        var required = store.AddTask("Bridge required", "Work", true);
+        var optional = store.AddTask("Bridge optional", "Work", false);
+        store.SaveTomorrowPlan(day, [required.Id, optional.Id]);
+
+        var missing = store.ProcessVerifiedBridgePoll(pair, 1, Nonce(1), zone, null, [], now);
+        var missingAgain = store.ProcessVerifiedBridgePoll(pair, 2, Nonce(2), zone, null, [], now);
+        using (var json = JsonDocument.Parse(missing.CanonicalPayload!))
+        {
+            var payload = json.RootElement;
+            Require(missing.Decision == BridgeInboundDecision.Accepted && missing.ResponseSequence == 1 &&
+                    missingAgain.ResponseSequence == 2 && payload.GetProperty("dayId").GetString() == "2031-05-15" &&
+                    payload.GetProperty("manifest").ValueKind == JsonValueKind.Null &&
+                    payload.GetProperty("manifestHash").ValueKind == JsonValueKind.Null &&
+                    payload.GetProperty("tasks").GetArrayLength() == 0 && store.LoadFrozenManifest(day) is null &&
+                    store.SearchHistory("bridge_manifest_missing").Count == 1,
+                "bridge_inbound_missing_manifest", "The PC clock selects the IANA day; an unfrozen plan stays unfrozen and absence is logged once.", checks);
+        }
+
+        var frozen = store.FreezeManifest(day, zone);
+        var bootstrap = store.ProcessVerifiedBridgePoll(pair, 3, Nonce(3), zone, null, [], now);
+        required.IsCompleted = true;
+        store.UpdateTask(required);
+        store = new TaskStore(database);
+        var optionalId = optional.Id.ToString(CultureInfo.InvariantCulture);
+        var requiredId = required.Id.ToString(CultureInfo.InvariantCulture);
+        var current = store.ProcessVerifiedBridgePoll(pair, 4, Nonce(4), zone, frozen.Hash,
+            [optionalId, "not-in-manifest", requiredId], now);
+        using (var first = JsonDocument.Parse(bootstrap.CanonicalPayload!))
+        using (var second = JsonDocument.Parse(current.CanonicalPayload!))
+        {
+            var payload = second.RootElement;
+            var statuses = payload.GetProperty("tasks");
+            Require(bootstrap.ResponseSequence == 3 && current.ResponseSequence == 4 &&
+                    first.RootElement.GetProperty("tasks").GetArrayLength() == 0 &&
+                    payload.GetProperty("pcTimeUtc").GetString() == "2031-05-14T23:30:01Z" &&
+                    payload.GetProperty("manifestHash").GetString() == frozen.Hash &&
+                    Encoding.UTF8.GetBytes(payload.GetProperty("manifest").GetRawText()).SequenceEqual(frozen.CanonicalJsonUtf8) &&
+                    statuses.GetArrayLength() == 2 && statuses[0].GetProperty("id").GetString() == optionalId &&
+                    statuses[0].GetProperty("state").GetString() == "locked" &&
+                    statuses[1].GetProperty("id").GetString() == requiredId &&
+                    statuses[1].GetProperty("state").GetString() == "completed" &&
+                    CountRows("BridgeManifestReplies") == 1,
+                "bridge_inbound_poll_snapshot", "Poll reuses the frozen bytes, returns requested live states in order, and coalesces contiguous replies.", checks);
+        }
+        var canonicalPoll = Encoding.UTF8.GetString(current.CanonicalPayload!);
+        Require(canonicalPoll.StartsWith("{\"dayId\":\"2031-05-15\",\"manifest\":{", StringComparison.Ordinal) &&
+                canonicalPoll.Contains("\"zoneId\":\"Asia/Tokyo\"", StringComparison.Ordinal) &&
+                !canonicalPoll.Contains("\\u", StringComparison.Ordinal) &&
+                canonicalPoll == JsonDocument.Parse(canonicalPoll).RootElement.GetRawText(),
+            "bridge_inbound_canonical_json", "The response uses sorted envelope keys and UTF-8 JSON without the default escaped Unicode.", checks);
+
+        var duplicate = store.ProcessVerifiedBridgePoll(pair, 5, Nonce(4), zone, frozen.Hash, [], now);
+        var stale = store.ProcessVerifiedBridgeAck(pair, 4, Nonce(5), frozen.Hash, 3, now);
+        var missingAck = store.ProcessVerifiedBridgeAck(pair, 5, Nonce(5), frozen.Hash, 2, now);
+        var badHash = store.ProcessVerifiedBridgeAck(pair, 5, Nonce(5), new string('A', 43), 3, now);
+        var otherPairAck = store.ProcessVerifiedBridgeAck(otherPair, 5, Nonce(5), frozen.Hash, 3, now);
+        Require(duplicate.Decision == BridgeInboundDecision.ReplayDetected && stale == BridgeInboundDecision.StaleSequence &&
+                missingAck == BridgeInboundDecision.ManifestMismatch && badHash == BridgeInboundDecision.ManifestMismatch &&
+                otherPairAck == BridgeInboundDecision.ManifestMismatch && CountRows("BridgeCommitmentReceipts") == 0,
+            "bridge_inbound_ack_rejections", "Replay, stale, missing-manifest, wrong-hash, and other-generation acknowledgements write no receipt.", checks);
+
+        Execute("CREATE TRIGGER RejectBridgeReceipt BEFORE INSERT ON BridgeCommitmentReceipts BEGIN SELECT RAISE(ABORT, 'Smoke receipt failure'); END;");
+        var failed = false;
+        try { store.ProcessVerifiedBridgeAck(pair, 5, Nonce(5), frozen.Hash, 3, now); }
+        catch (SqliteException) { failed = true; }
+        Execute("DROP TRIGGER RejectBridgeReceipt");
+        store = new TaskStore(database);
+        var ack = store.ProcessVerifiedBridgeAck(pair, 5, Nonce(5), frozen.Hash, 3, now);
+        var repeatedAck = store.ProcessVerifiedBridgeAck(pair, 6, Nonce(6), frozen.Hash, 4, now);
+        var replayedAck = store.ProcessVerifiedBridgeAck(pair, 7, Nonce(6), frozen.Hash, 4, now);
+        Require(failed && ack == BridgeInboundDecision.Accepted && repeatedAck == BridgeInboundDecision.Accepted &&
+                replayedAck == BridgeInboundDecision.ReplayDetected && CountRows("BridgeCommitmentReceipts") == 1,
+            "bridge_inbound_ack_atomic", "A write failure rolls replay back; a retry survives reopen and later acknowledgements do not duplicate the receipt.", checks);
+
+        var gap = store.ProcessVerifiedBridgePoll(pair, 7, Nonce(7), zone, null, [], now.AddDays(1));
+        var afterGap = store.ProcessVerifiedBridgePoll(pair, 8, Nonce(8), zone, frozen.Hash, [], now);
+        var gapAck = store.ProcessVerifiedBridgeAck(pair, 9, Nonce(9), frozen.Hash, gap.ResponseSequence, now);
+        var afterGapAck = store.ProcessVerifiedBridgeAck(pair, 9, Nonce(9), frozen.Hash, afterGap.ResponseSequence, now);
+        Require(gap.ResponseSequence == 5 && afterGap.ResponseSequence == 6 && CountRows("BridgeManifestReplies") == 2 &&
+                gapAck == BridgeInboundDecision.ManifestMismatch && afterGapAck == BridgeInboundDecision.Accepted,
+            "bridge_inbound_reply_ranges", "A missing-manifest response between two manifest-bearing replies is never acknowledgeable.", checks);
+
+        Execute("CREATE TRIGGER RejectBridgeReply BEFORE UPDATE ON BridgeManifestReplies BEGIN SELECT RAISE(ABORT, 'Smoke reply failure'); END;");
+        failed = false;
+        try { store.ProcessVerifiedBridgePoll(pair, 10, Nonce(10), zone, frozen.Hash, [], now); }
+        catch (SqliteException) { failed = true; }
+        Execute("DROP TRIGGER RejectBridgeReply");
+        var retry = new TaskStore(database).ProcessVerifiedBridgePoll(pair, 10, Nonce(10), zone, frozen.Hash, [], now);
+        Require(failed && retry.Decision == BridgeInboundDecision.Accepted && retry.ResponseSequence == 7 &&
+                CountRows("BridgeManifestReplies") == 2,
+            "bridge_inbound_poll_atomic", "A failed poll record write rolls back both inbound replay and the outbound response sequence.", checks);
+
+        store.DeleteTask(optional);
+        var deletedTaskPollFailed = false;
+        try { store.ProcessVerifiedBridgePoll(pair, 11, Nonce(11), zone, frozen.Hash, [optionalId], now); }
+        catch (InvalidDataException) { deletedTaskPollFailed = true; }
+        var deletedTaskRetryFailed = false;
+        try { store.ProcessVerifiedBridgePoll(pair, 11, Nonce(11), zone, frozen.Hash, [optionalId], now); }
+        catch (InvalidDataException) { deletedTaskRetryFailed = true; }
+        var afterDeletedTask = store.ProcessVerifiedBridgePoll(pair, 12, Nonce(12), zone, frozen.Hash, [requiredId], now);
+        using (var json = JsonDocument.Parse(afterDeletedTask.CanonicalPayload!))
+        {
+            var statuses = json.RootElement.GetProperty("tasks");
+            Require(deletedTaskPollFailed && deletedTaskRetryFailed &&
+                    afterDeletedTask.Decision == BridgeInboundDecision.Accepted && afterDeletedTask.ResponseSequence == 8 &&
+                    statuses.GetArrayLength() == 1 && statuses[0].GetProperty("id").GetString() == requiredId &&
+                    statuses[0].GetProperty("state").GetString() == "completed" &&
+                    CountRows("BridgeManifestReplies") == 2,
+                "bridge_inbound_deleted_manifest_task", "A deleted frozen task fails closed; the request tuple rolls back and the next valid poll uses the unconsumed response sequence.", checks);
+        }
+
+        var rangePair = Enumerable.Repeat((byte)0x7A, 16).ToArray();
+        var rangeStore = new TaskStore(database);
+        static byte[] RangeNonce(ulong sequence)
+        {
+            var value = new byte[16];
+            BinaryPrimitives.WriteUInt64BigEndian(value.AsSpan(8), sequence);
+            value[0] = 0x7A;
+            return value;
+        }
+        for (var index = 0; index < 128; index++)
+        {
+            var baseSequence = (ulong)(index * 2 + 1);
+            var present = rangeStore.ProcessVerifiedBridgePoll(rangePair, baseSequence, RangeNonce(baseSequence),
+                zone, null, [], now);
+            var absent = rangeStore.ProcessVerifiedBridgePoll(rangePair, baseSequence + 1, RangeNonce(baseSequence + 1),
+                zone, null, [], now.AddDays(1));
+            if (present.Decision != BridgeInboundDecision.Accepted || absent.Decision != BridgeInboundDecision.Accepted)
+                throw new InvalidOperationException("The reply range smoke fixture could not create separated acknowledgement ranges.");
+        }
+        var capped = false;
+        try { rangeStore.ProcessVerifiedBridgePoll(rangePair, 257, RangeNonce(257), zone, null, [], now); }
+        catch (InvalidOperationException) { capped = true; }
+        Execute("DELETE FROM BridgeManifestReplies WHERE PairId = X'7A7A7A7A7A7A7A7A7A7A7A7A7A7A7A7A' AND FirstSequence = X'0000000000000001'");
+        var rangeRetry = rangeStore.ProcessVerifiedBridgePoll(rangePair, 257, RangeNonce(257), zone, null, [], now);
+        Require(capped && rangeRetry.Decision == BridgeInboundDecision.Accepted && rangeRetry.ResponseSequence == 257 &&
+                CountRowsForPair(rangePair) == 128,
+            "bridge_reply_range_limit", "At the range cap the reply fails closed without eviction; freeing a range lets the rolled back request retry.", checks);
+
+        long CountRows(string table) => Execute($"SELECT COUNT(*) FROM {table}") is long count ? count : -1;
+
+        long CountRowsForPair(byte[] pairId)
+        {
+            using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = database }.ToString());
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "SELECT COUNT(*) FROM BridgeManifestReplies WHERE PairId = $pair";
+            command.Parameters.Add("$pair", SqliteType.Blob).Value = pairId;
+            return Convert.ToInt64(command.ExecuteScalar(), CultureInfo.InvariantCulture);
+        }
+
+        object? Execute(string sql)
+        {
+            using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = database }.ToString());
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = sql;
+            return command.ExecuteScalar();
+        }
     }
 
     private static void CheckLegacyFrozenPlanCompatibility(string folder, ConcurrentQueue<CheckResult> checks)

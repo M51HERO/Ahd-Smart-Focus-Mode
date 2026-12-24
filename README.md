@@ -2,7 +2,7 @@
 
 Smart Focus Mode — هاتف يحرس وحاسوب يدير المهام عبر الشبكة المحلية، دون حسابات أو خدمة سحابية للمنتج.
 
-المشروع قيد التطوير. اجتاز [CI #60](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51078922249) بتاريخ 2026-12-22 على commit a3281056a8522a92d3c32489a370a08d0b3eef26: Android API 29 و36 (20/20 لكل منهما)، بناء Android واختباراته، مرجع Python، ونشر وتشغيل Windows. بعد نجاح الوظائف، نشر CI حزمتي Covenant-android-test وCovenant-windows-test. هذه حزم اختبار وليست إصدارًا نهائيًا. حراسة الوجه الفعلية، واقتران التطبيقين ومزامنتهما، واختبار الأجهزة والقبول الميداني لم تكتمل؛ لذلك يظل الإصدار النهائي محجوبًا. تفاصيل الأدلة والتنزيل في [سجل التحقق الحالي](docs/VALIDATION_AND_RELEASE_STATUS.md).
+المشروع قيد التطوير. آخر حزم اختبار منشورة جاءت من CI #62 بتاريخ 2026-12-22؛ وهي أقدم من تغييرات `modelContractId` الحالية. في CI #63، تقارير XML التي نُزّلت والتحقق منها ببصمات SHA-256 لكل من API 29 و36 تسجل 21 اختبارًا، وفشلًا واحدًا، و0 أخطاء أو اختبارات متخطاة؛ والاختبار الفاشل في كليهما هو `faceUiKeepsEnrollmentAndVerificationDisabledUntilPipelineIsReady`. انتهى Gradle بالرمز 1. فشلت خطوات تشغيل المحاكي نفسها وتُخطيت خطوات التحقق، ولا تمثل تلك الأسباب وحدها تفسير فشل التشغيل في ضوء تقارير الاختبارات. لم تُنشر حزم حالية تشمل تغييرات `modelContractId`، ولم يحدث قبول ميداني. في CI #64 منعت حصة تخزين GitHub Actions رفع الأدلة، فلم تُشغّل اختبارات Android runtime ولم تُنشر حزم جديدة. حراسة الوجه الفعلية، واقتران التطبيقين ومزامنتهما، واختبار الأجهزة والقبول الميداني لم تكتمل؛ لذلك يظل الإصدار النهائي محجوبًا. تفاصيل الأدلة في [سجل التحقق الحالي](docs/VALIDATION_AND_RELEASE_STATUS.md).
 
 - [خريطة المشروع ونطاقه ومعايير القبول](PROJECT_MAP.md)
 - [سجل القرارات](docs/DECISIONS.md)
@@ -28,6 +28,8 @@ Smart Focus Mode — هاتف يحرس وحاسوب يدير المهام عبر
 
 اختبار Android يحتاج محاكيًا مُشغّلًا. لا يستخدم workflow هاتف المستخدم. يُشغّل اختبار WPF المنشور بالأمر Covenant.exe --smoke-test <مسار-تقرير-JSON> على Windows.
 
+بعد إتاحة تعديل workflow المحلي على GitHub، يستخدم التحقق دون رفع ملفات الخيار `validation_only: true`. لنشر حزم اختبار جديدة، حرّر سعة تخزين GitHub Actions وابدأ تشغيل نشر كاملًا مع `validation_only: false`؛ لا تكفي إعادة الوظائف الفاشلة وحدها بعد انتهاء ملفات التجهيز وصلاحيتها يوم واحد. راجع [سجل التحقق](docs/VALIDATION_AND_RELEASE_STATUS.md).
+
 ## تنزيل الحزم التجريبية
 
-افتح [CI #60](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51078922249) ثم قسم Artifacts. نزّل Covenant-android-test للحصول على Covenant-android.apk وملفي SHA256SUMS وBUILD-METADATA.txt، ونزّل Covenant-windows-test للحصول على Covenant-windows.zip وملفي التحقق نفسيهما. تنتهي صلاحية الحزم في 2027-03-22. فك ZIP كاملًا ثم شغّل Covenant.exe. حزمة Android موقعة بمفتاح debug؛ كلا الملفين مخصصان للاختبار وليسا إصدارًا نهائيًا. يتطلب التنزيل الوصول إلى مستودع GitHub الخاص.
+من [CI #62](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51090214437)، نزّل [Covenant-android-test](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51090214437/artifacts/17560309867) للحصول على Covenant-android.apk وملفي SHA256SUMS وBUILD-METADATA.txt، ونزّل [Covenant-windows-test](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51090214437/artifacts/17562088158) للحصول على Covenant-windows.zip وملفي التحقق نفسيهما. تنتهي صلاحية الحزم في 2027-03-22. فك ZIP كاملًا ثم شغّل Covenant.exe. حزمة Android موقعة بمفتاح debug؛ كلا الملفين مخصصان للاختبار وليسا إصدارًا نهائيًا. يتطلب التنزيل الوصول إلى مستودع GitHub الخاص.

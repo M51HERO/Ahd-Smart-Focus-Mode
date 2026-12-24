@@ -69,7 +69,9 @@ class FaceIdentityStoreTest {
             compose.onNodeWithText("هوية المالك").performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("تسجيل المالك").assertIsNotEnabled()
             compose.onNodeWithText("فحص الهوية").assertIsNotEnabled()
-            compose.onNodeWithText("التقاط الوجه غير متاح حتى اعتماد مصدر الأوزان وتنفيذ الاستدلال ومعايرته ميدانيًا. لن يُقفل الجهاز تلقائيًا.").assertIsDisplayed()
+            compose.onNodeWithText("التقاط الوجه غير متاح حتى اعتماد مصدر الأوزان وتنفيذ الاستدلال ومعايرته ميدانيًا. لن يُقفل الجهاز تلقائيًا.")
+                .performScrollTo()
+                .assertIsDisplayed()
         }
         assertFalse(store.hasOwnerTemplate())
     }

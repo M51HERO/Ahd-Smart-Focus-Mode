@@ -62,7 +62,7 @@ internal sealed record TomorrowPlan(DateOnly Day, bool IsFrozen, bool HasFrozenM
 }
 internal sealed record FrozenManifest(DateOnly Day, string ZoneId, byte[] CanonicalJsonUtf8, string Hash);
 
-internal sealed class TaskStore
+internal sealed partial class TaskStore
 {
     private readonly string _databasePath;
 
@@ -134,6 +134,7 @@ internal sealed class TaskStore
             """;
         command.ExecuteNonQuery();
         BridgeReplayStateStore.EnsureSchema(connection);
+        EnsureBridgeInboundSchema(connection);
         EnsureParentTaskColumn();
         using var indexConnection = Open();
         using var index = indexConnection.CreateCommand();
@@ -358,7 +359,7 @@ internal sealed class TaskStore
             return existing;
         }
 
-        ValidateIanaTimeZoneId(zoneId);
+        _ = GetIanaTimeZone(zoneId);
         if (selectedIds is not null)
         {
             using (var plan = connection.CreateCommand())
@@ -479,13 +480,13 @@ internal sealed class TaskStore
         return new FrozenManifest(day, zoneId, bytes, storedHash);
     }
 
-    private static void ValidateIanaTimeZoneId(string zoneId)
+    private static TimeZoneInfo GetIanaTimeZone(string zoneId)
     {
         if (string.IsNullOrWhiteSpace(zoneId) || !TimeZoneInfo.TryConvertIanaIdToWindowsId(zoneId, out _))
             throw new ArgumentException("A valid IANA time zone ID is required.", nameof(zoneId));
         try
         {
-            _ = TimeZoneInfo.FindSystemTimeZoneById(zoneId);
+            return TimeZoneInfo.FindSystemTimeZoneById(zoneId);
         }
         catch (Exception error) when (error is TimeZoneNotFoundException or InvalidTimeZoneException)
         {

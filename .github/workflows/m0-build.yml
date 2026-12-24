@@ -4,6 +4,11 @@ on:
   push:
     branches: [main, master, 'codex/**']
   workflow_dispatch:
+    inputs:
+      validation_only:
+        description: 'Run build and test jobs without uploading artifacts'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -28,16 +33,18 @@ jobs:
         run: |
           mkdir -p artifacts
           python protocol/tests/android_simulation.py --output artifacts/android-protocol-simulation.json
+          cat artifacts/android-protocol-simulation.json
       - name: Upload protocol evidence
+        if: ${{ !inputs.validation_only }}
         uses: actions/upload-artifact@v7
         with:
           name: Covenant-protocol-evidence
           path: artifacts/android-protocol-simulation.json
           if-no-files-found: error
+          retention-days: 30
 
   android-runtime:
     name: Android runtime API ${{ matrix.api }}
-    needs: android
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -65,6 +72,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: '9.7.0'
+          cache-read-only: ${{ inputs.validation_only || (github.event.repository != null && github.ref_name != github.event.repository.default_branch) }}
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -83,9 +91,10 @@ jobs:
           disable-animations: true
           script: bash .github/scripts/run_android_tests.sh
       - name: Verify instrumented tests actually ran
+        if: ${{ !cancelled() }}
         run: python .github/scripts/verify_android_results.py
       - name: Upload Android runtime evidence
-        if: always()
+        if: ${{ !cancelled() && !inputs.validation_only }}
         uses: actions/upload-artifact@v7
         with:
           name: Covenant-android-runtime-api-${{ matrix.api }}
@@ -94,6 +103,7 @@ jobs:
             android/app/build/outputs/androidTest-results/
             artifacts/android-logcat.txt
           if-no-files-found: warn
+          retention-days: 30
 
   android:
     name: Android test app
@@ -113,27 +123,32 @@ jobs:
         uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: '9.7.0'
+          cache-read-only: ${{ inputs.validation_only || (github.event.repository != null && github.ref_name != github.event.repository.default_branch) }}
       - name: Build Android test app
         run: gradle --no-daemon -p android :app:assembleDebug
       - name: Run Android protocol JVM unit tests
         run: gradle --no-daemon -p android :app:testDebugUnitTest
       - name: Upload Android protocol JVM test evidence
-        if: always()
+        if: ${{ !cancelled() && !inputs.validation_only }}
         uses: actions/upload-artifact@v7
         with:
           name: Covenant-android-protocol-jvm-tests
           path: android/app/build/test-results/testDebugUnitTest/
           if-no-files-found: warn
+          retention-days: 30
       - name: Prepare Android artifact
+        if: ${{ !inputs.validation_only }}
         run: |
           mkdir -p artifacts
           cp android/app/build/outputs/apk/debug/app-debug.apk artifacts/Covenant-android.apk
       - name: Upload Android artifact
+        if: ${{ !inputs.validation_only }}
         uses: actions/upload-artifact@v7
         with:
           name: Covenant-android
           path: artifacts/Covenant-android.apk
           if-no-files-found: error
+          retention-days: 1
 
   windows:
     name: Windows test app
@@ -183,20 +198,26 @@ jobs:
             Stop-Process -Id $process.Id -Force
             throw 'WPF runtime test timed out.'
           }
+          if (Test-Path -LiteralPath $report -PathType Leaf) {
+            Get-Content -LiteralPath $report -Raw | Write-Output
+          }
           if ($process.ExitCode -ne 0) { throw "WPF runtime test failed with exit code $($process.ExitCode)." }
           $result = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
           if ($result.result -ne 'passed') { throw 'WPF runtime report did not pass.' }
       - name: Upload Windows runtime evidence
-        if: always()
+        if: ${{ !cancelled() && !inputs.validation_only }}
         uses: actions/upload-artifact@v7
         with:
           name: Covenant-windows-runtime
           path: artifacts/windows-runtime.json
           if-no-files-found: warn
+          retention-days: 30
       - name: Package Windows artifact
+        if: ${{ !inputs.validation_only }}
         shell: pwsh
         run: Compress-Archive -Path artifacts/Covenant-windows/* -DestinationPath artifacts/Covenant-windows.zip -Force
       - name: Upload Windows artifact
+        if: ${{ !inputs.validation_only }}
         uses: actions/upload-artifact@v7
         with:
           name: Covenant-windows
@@ -205,9 +226,11 @@ jobs:
             artifacts/windows-smoke.txt
             artifacts/windows-runtime.json
           if-no-files-found: error
+          retention-days: 1
 
   test-packages:
     name: Publish validated test packages
+    if: ${{ !inputs.validation_only }}
     needs: [protocol, android, android-runtime, windows]
     runs-on: ubuntu-latest
     steps:
