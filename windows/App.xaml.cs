@@ -11,6 +11,7 @@ public partial class App : System.Windows.Application
     private Forms.ToolStripMenuItem? _openMenuItem;
     private Forms.ToolStripMenuItem? _quickEntryMenuItem;
     private Forms.ToolStripMenuItem? _exitMenuItem;
+    private BridgeRuntimeService? _bridgeRuntime;
     internal bool IsShuttingDown { get; private set; }
 
     private async void Application_Startup(object sender, StartupEventArgs e)
@@ -37,6 +38,12 @@ public partial class App : System.Windows.Application
         InitializeTrayIcon(window);
         window.SourceInitialized += (_, _) => window.RegisterGlobalQuickEntryShortcut();
         window.Show();
+
+        _bridgeRuntime = new BridgeRuntimeService(
+            new TaskStore(),
+            new UnconfiguredBridgePairingProvider(),
+            (_, diagnostic) => Trace.TraceInformation(diagnostic));
+        await _bridgeRuntime.StartAsync();
     }
 
     private void InitializeTrayIcon(MainWindow window)
@@ -113,6 +120,15 @@ public partial class App : System.Windows.Application
     private void Application_Exit(object sender, ExitEventArgs e)
     {
         if (MainWindow is MainWindow window) window.UnregisterGlobalQuickEntryShortcut();
+        try
+        {
+            _bridgeRuntime?.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        }
+        catch (Exception exception)
+        {
+            Trace.TraceError($"Bridge runtime shutdown failed: {exception}");
+        }
+        _bridgeRuntime = null;
         _trayIcon?.Dispose();
         _trayIcon = null;
     }
