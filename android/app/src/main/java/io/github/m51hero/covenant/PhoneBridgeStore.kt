@@ -182,7 +182,8 @@ internal class PhoneBridgeStore(context: Context, databaseName: String = "phone_
                 // Restart the delay after an untrusted wall/boot transition instead of shortening it.
                 next = next.copy(pendingWall = now.wallMs + ZONE_DELAY_MS, pendingElapsed = now.elapsedMs + ZONE_DELAY_MS, pendingBoot = now.bootCount)
             } else if (now.bootCount >= 0 && now.wallMs >= previous.pendingWall && now.elapsedMs >= previous.pendingElapsed &&
-                (previous.zone == null || commitment(db, now.date(previous.zone), previous.zone) == null)
+                (previous.zone == null || commitmentZone(db, now.date(previous.zone)) == null) &&
+                commitmentZone(db, now.date(previous.pendingZone)).let { it == null || it == previous.pendingZone.id }
             ) {
                 next = next.copy(zone = next.pendingZone, pendingZone = null, expiry = null)
                 event(db, "bridge_zone_change_applied", now)
@@ -199,6 +200,10 @@ internal class PhoneBridgeStore(context: Context, databaseName: String = "phone_
     private fun clearPendingZone(db: SQLiteDatabase) = guardUpdate(db, values(
         "pending_zone" to null, "zone_after_wall" to null, "zone_after_elapsed" to null, "zone_boot" to null,
     ))
+
+    private fun commitmentZone(db: SQLiteDatabase, day: LocalDate): String? = db.rawQuery(
+        "SELECT zone FROM commitment WHERE day=?", arrayOf(day.toString()),
+    ).use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
 
     private fun guardUpdate(db: SQLiteDatabase, values: ContentValues) {
         check(db.update("guard_state", values, "id=1", null) == 1)

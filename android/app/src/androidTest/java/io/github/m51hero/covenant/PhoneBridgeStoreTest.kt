@@ -88,6 +88,22 @@ class PhoneBridgeStoreTest {
         assertEquals(hash, store.request(now)?.frozen?.hash)
     }
 
+    @Test fun delaysZoneChangeWhileDestinationDateHasEarlierCommitment() {
+        store.requestZone(zone, now)
+        store.apply(requireNotNull(store.request(now)), reply(ByteArray(16), 1, 1), now)
+        val destination = ZoneId.of("America/New_York")
+        store.requestZone(destination, now)
+        val delay = 12 * 60 * 60 * 1000L
+        val due = now.copy(wallMs = now.wallMs + delay, elapsedMs = now.elapsedMs + delay)
+        assertEquals(zone.id, store.status(due).zoneId)
+        assertEquals(destination.id, store.status(due).pendingZoneId)
+        assertEquals(zone, store.request(due)?.zone)
+        val extra = 5 * 60 * 60 * 1000L
+        val safe = due.copy(wallMs = due.wallMs + extra, elapsedMs = due.elapsedMs + extra)
+        assertEquals(destination, store.request(safe)?.zone)
+        assertNull(store.status(safe).pendingZoneId)
+    }
+
     private fun reply(pair: ByteArray, sequence: Int, nonce: Byte, complete: Boolean = false, includeManifest: Boolean = true): ProtocolV1Message {
         val tasks = if (complete) """[{"id":"first","state":"completed"}]""" else "[]"
         val wireManifest = if (includeManifest) manifest.toString() else "null"

@@ -37,6 +37,7 @@ REQUIRED_TESTS_BY_CLASS = {
         "persistsSequenceNonceAndFrozenCommitmentAcrossReopenAndRepair",
         "grantAndReplayLedgerRollbackWhenStoringTheGrantEventFails",
         "cancellingZoneChangeAndSystemZoneBroadcastPreserveManifestAndRevokeExemption",
+        "delaysZoneChangeWhileDestinationDateHasEarlierCommitment",
     },
 }
 REQUIRED_TESTS = set().union(*REQUIRED_TESTS_BY_CLASS.values())
