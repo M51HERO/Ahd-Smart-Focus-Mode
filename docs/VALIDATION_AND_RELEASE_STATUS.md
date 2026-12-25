@@ -8,6 +8,8 @@
 
 شغّلت محليًا في 2026-12-25 اختبارات `test_verify_android_results` الأربعة واختبارات `protocol/tests` الاثني عشر باستخدام Python 3.15.0، ونجحت جميعها. هذه نتيجة محلية جزئية ولا تعوّض بناء Android أو Windows أو اختبارات instrumentation على CI.
 
+شغّل التشغيل الضابط #80 على `main`، عند commit `c31f4ba97287b92d3e6c48d23c133af8b3dde031`، وفشل كذلك قبل تنفيذ خطوات الوظائف. فشل Android وWindows خلال 2–17 ثانية، ما يؤكد أن فشل بدء المشغلات يطال المستودع خارج فرع الإصلاح أيضًا. لا توجد حزمة صالحة للنشر من هذه التشغيلات. [CI #80](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51782935678).
+
 اجتاز CI #68 جميع وظائف التحقق على commit `c3703804711381c5ffc9a00a9bc97e28999caf74`: اختبارات Python (12 اختبار بروتوكول و4 اختبارات للتحقق من التقارير)، بناء Android واختبارات JVM، فحوص بروتوكول وBridgeCore وبناء وتشغيل WPF على Windows، واختبارات Android instrumentation والتحقق الصارم على API 29 و36. هذا التشغيل استخدم `validation_only: true`، لذلك تخطت خطوات رفع artifacts وحزم الاختبار عمدًا؛ لا توجد حزم منشورة من #68. [تشغيل CI #68](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51517270860).
 
 انتهى CI #69 على commit نفسه بالفشل. نجح بناء Android واختبارات JVM، وفحوص Windows protocol/BridgeCore ونشر وتشغيل WPF. كما نجح تشغيل Android instrumentation والتحقق الصارم على API 29 و36؛ لكن رفع أدلة Python وAndroid وWindows فشل بسبب تجاوز حصة artifact، فتخطت تجهيزات الحزم ووظيفة نشرها. سجل التشغيل 0 artifacts، ولا توجد حزم اختبار من #69. [تشغيل CI #69](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51519597070).
