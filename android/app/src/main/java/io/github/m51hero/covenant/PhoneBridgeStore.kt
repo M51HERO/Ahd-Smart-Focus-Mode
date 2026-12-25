@@ -238,6 +238,7 @@ internal class PhoneBridgeStore(context: Context, databaseName: String = "phone_
             for ((key, value) in pairs) when (value) {
                 null -> putNull(key)
                 is String -> put(key, value)
+                is Int -> put(key, value)
                 is Long -> put(key, value)
                 else -> error("Unexpected bridge database value.")
             }

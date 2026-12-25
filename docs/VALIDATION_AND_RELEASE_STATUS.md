@@ -4,6 +4,8 @@
 
 ## مصدر الأدلة
 
+نجح بناء التطبيقين واختبارا Android JVM وWindows WPF ومرجع Python في [CI #84](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51817674147) للالتزام `e9cc79df2edbbbd01a20480925d562dfc78a8998`. فشل اختبار جدولة المنطقة الزمنية على محاكيَي Android لأن دالة إعداد قيم SQLite لم تقبل عدّاد الإقلاع من نوع `Int`. تخطّى GitHub نشر حزم التحقق لذلك التشغيل. أُضيف دعم النوع وأُبقي الاختبار ضمن بوابة التحقق. راجع [دليل API 29](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51817674147/artifacts/17860914637) و[دليل API 36](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51817674147/artifacts/17861760623).
+
 أكمل [CI #82](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51801497497) على الالتزام `87f0402d7e424dddd05667f47a666c1d125ea4f0` اختبارات Python وبناء Android واختبارات JVM وفحصَي المحاكي API 29 و36. نجح بناء Windows وفحوص BridgeCore، ثم فشل فحص WPF عند إقرار المزامنة. سجّل الاختبار طلبًا بالرقم التسلسلي 3 ثم أرسل إقرارًا بالرقم 2، فرفضه التطبيق وفق قاعدة ترتيب الرسائل. تخطّى GitHub نشر حزم الاختبار. يحفظ [تقرير تشغيل Windows](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51801497497/artifacts/17854633692) دليل الفشل.
 
 صحّح الالتزام `efee33f1793603777b988f9a25015b2e1075e4d5` أرقام الإقرار في الاختبار. اجتازت وظائف Windows وAndroid وPython جميعها في [CI #83](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51809758690)، بما فيها تشغيل WPF ومحاكي Android على API 29 و36. نشر GitHub الحزمتين بعد نجاح تلك الوظائف. تنتهي صلاحية الحزمتين في 2027-03-25. البصمات أدناه هي بصمات الأرشيفات المسجلة لدى GitHub. لا يشمل هذا التشغيل تغييرات الاقتران اللاحقة أو قبول الأجهزة الفعلية.
