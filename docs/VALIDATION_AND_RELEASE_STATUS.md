@@ -1,8 +1,12 @@
 # سجل التحقق وحالة حزم الاختبار والإصدار
 
-**آخر تحديث:** 2026-12-24. **الحالة:** حزم اختبار فقط؛ الإصدار النهائي محجوب.
+**آخر تحديث:** 2026-12-25. **الحالة:** حزم اختبار فقط؛ الإصدار النهائي محجوب.
 
 ## مصدر الأدلة
+
+على commit `b2b6ff560d266c353cce22d5692734cb430e363f` أصلح commit `b2b6ff5` خطأ C# في `RuntimeSmokeCheck.cs` كان يمنع Windows publish في CI #76. أعيد تشغيل #77 مرتين، ثم شُغّل #78 باستخدام `validation_only: true`. انتهت المحاولات الثلاث بفشل جميع وظائف Android وWindows وPython خلال 7–18 ثانية قبل تنفيذ أي خطوة workflow، ولم تُنشأ سجلات قابلة للتنزيل (HTTP 404 عند طلب job logs). لذلك لا تثبت هذه التشغيلات فشلًا جديدًا في المصدر ولا نجاح البناء، ولم تُشغّل وظيفة نشر الحزم. [CI #77](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51778308730) و[CI #78](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51782230381).
+
+شغّلت محليًا في 2026-12-25 اختبارات `test_verify_android_results` الأربعة واختبارات `protocol/tests` الاثني عشر باستخدام Python 3.15.0، ونجحت جميعها. هذه نتيجة محلية جزئية ولا تعوّض بناء Android أو Windows أو اختبارات instrumentation على CI.
 
 اجتاز CI #68 جميع وظائف التحقق على commit `c3703804711381c5ffc9a00a9bc97e28999caf74`: اختبارات Python (12 اختبار بروتوكول و4 اختبارات للتحقق من التقارير)، بناء Android واختبارات JVM، فحوص بروتوكول وBridgeCore وبناء وتشغيل WPF على Windows، واختبارات Android instrumentation والتحقق الصارم على API 29 و36. هذا التشغيل استخدم `validation_only: true`، لذلك تخطت خطوات رفع artifacts وحزم الاختبار عمدًا؛ لا توجد حزم منشورة من #68. [تشغيل CI #68](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51517270860).
 
