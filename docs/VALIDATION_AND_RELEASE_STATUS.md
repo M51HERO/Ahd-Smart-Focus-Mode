@@ -4,6 +4,21 @@
 
 ## مصدر الأدلة
 
+### مرشح الاختبار الحالي
+
+نجحت الوظائف الست في [CI #85](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51819960703) على الالتزام `18f03842c0b489dc7e3706a0e7b3227b3cd53b4b`. شمل ذلك بناء Android واختبارات JVM، وفحصَي التشغيل على API 29 و36، وفحوص Windows BridgeCore وتشغيل WPF، ومرجع Python، ونشر الحزمتين. تبقى الحزمتان متاحتين حتى 2027-03-25. البصمات أدناه تخص أرشيفات GitHub. يحتوي كل أرشيف على `SHA256SUMS` و`BUILD-METADATA.txt` لفحص الملف الداخلي ومطابقة الالتزام.
+
+| الحزمة | SHA-256 للأرشيف |
+|---|---|
+| [Android APK](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51819960703/artifacts/17861859656) | `f78aa6bd3ee175e1880bd9b441db1029476fa4f706265d69152c72f3bfa19fdc` |
+| [Windows ZIP](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51819960703/artifacts/17862775812) | `f858f38f2f88d85e8eec1ce1bb7e5ed6774850e42d938d23582a866d402b0bcf` |
+
+أدلة التشغيل [Android API 29](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51819960703/artifacts/17861977324) و[Android API 36](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51819960703/artifacts/17862191401) و[Android JVM](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51819960703/artifacts/17861079640) و[Windows WPF](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51819960703/artifacts/17862012655) و[Python](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51819960703/artifacts/17861237872).
+
+يشمل هذا المرشح تنفيذ الاقتران ومزامنة خطة اليوم وإقرار الهاتف. ما زال الاتصال بين الهاتف والحاسوب على الشبكة الخاصة يحتاج إلى اختبار ميداني موثّق. تبقى كاميرا التعرّف والقفل التلقائي معطّلين، ونتائج [قبول الأجهزة](FIELD_ACCEPTANCE.md) بحالة `NOT RUN`.
+
+### سجل التشغيل السابق
+
 نجح بناء التطبيقين واختبارا Android JVM وWindows WPF ومرجع Python في [CI #84](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51817674147) للالتزام `e9cc79df2edbbbd01a20480925d562dfc78a8998`. فشل اختبار جدولة المنطقة الزمنية على محاكيَي Android لأن دالة إعداد قيم SQLite لم تقبل عدّاد الإقلاع من نوع `Int`. تخطّى GitHub نشر حزم التحقق لذلك التشغيل. أُضيف دعم النوع وأُبقي الاختبار ضمن بوابة التحقق. راجع [دليل API 29](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51817674147/artifacts/17860914637) و[دليل API 36](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51817674147/artifacts/17861760623).
 
 أكمل [CI #82](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51801497497) على الالتزام `87f0402d7e424dddd05667f47a666c1d125ea4f0` اختبارات Python وبناء Android واختبارات JVM وفحصَي المحاكي API 29 و36. نجح بناء Windows وفحوص BridgeCore، ثم فشل فحص WPF عند إقرار المزامنة. سجّل الاختبار طلبًا بالرقم التسلسلي 3 ثم أرسل إقرارًا بالرقم 2، فرفضه التطبيق وفق قاعدة ترتيب الرسائل. تخطّى GitHub نشر حزم الاختبار. يحفظ [تقرير تشغيل Windows](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51801497497/artifacts/17854633692) دليل الفشل.
@@ -73,4 +88,4 @@
 
 توجيه المستخدم بتاريخ 2026-12-22: لا تُستخدم أوزان YuNet/SFace إلا بعد اعتماد الترخيص ومصدر بيانات التدريب. لا تُضمّن الأوزان أو يُفعّل الاستدلال والقفل التلقائي قبل حسم ذلك.
 
-كما أن pairing والمزامنة الفعلية بين Android وWindows غير مكتملين؛ BridgeCore غير مربوط بتطبيق WPF ولا يوجد تدفق Android مثبت للشهادة وتطبيق ذري للحالة. لا يعد CI أو إعادة نشر حزم الاختبار دليلًا على هذا التكامل. لذلك يظل الإصدار النهائي محجوبًا حتى استكمال M2 وM4، واجتياز اختبارات الأجهزة المطلوبة، وتسجيل قبول ميداني ناجح، وتجهيز توقيعات وحزم الإصدار.
+يتضمن مرشح #85 ربط BridgeCore بتطبيق WPF، واقتران QR عبر HTTPS مع تثبيت بصمة الشهادة، وحفظ بيان اليوم والإقرار على Android. تحقّق CI من بناء التطبيقين واختباراتهما كلٌّ على حدة. يلزم التحقق الميداني من الاتصال على الشبكة الخاصة، واستمرار المزامنة بعد إعادة التشغيل وإعادة الاقتران، وسلوك الإعفاء عند تغيّر المنطقة قرب منتصف الليل. كما يلزم ربط الإعفاء بالحراسة التلقائية عند تفعيلها. يبقى الإصدار النهائي محجوبًا حتى استكمال الميزات المتبقية وتسجيل قبول ناجح على الأجهزة المطلوبة وتجهيز توقيعات وحزم الإصدار.
