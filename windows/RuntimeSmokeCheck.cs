@@ -287,7 +287,7 @@ internal static class RuntimeSmokeCheck
         using var ackPayload = JsonDocument.Parse(
             $"{{\"ackSequence\":{responseSequence},\"manifestHash\":\"{manifestHash}\"}}");
         var ack = new Covenant.Bridge.BridgeMessage(
-            "phone_to_pc", "ack", pairId, 2, Enumerable.Repeat((byte)0x61, 16).ToArray(), ackPayload.RootElement.Clone());
+            "phone_to_pc", "ack", pairId, 5, Enumerable.Repeat((byte)0x61, 16).ToArray(), ackPayload.RootElement.Clone());
         var ackResponse = processor.ProcessAsync(ack, credentials, CancellationToken.None).GetAwaiter().GetResult();
         Require(ackResponse.StatusCode == 204,
             "bridge_processor_ack", "A valid ACK is applied transactionally and returns no body.", checks);
@@ -295,7 +295,7 @@ internal static class RuntimeSmokeCheck
         using var badAckPayload = JsonDocument.Parse(
             $$"""{"ackSequence":{{responseSequence + 100}},"manifestHash":"{{manifestHash}}"}""");
         var badAck = processor.ProcessAsync(new Covenant.Bridge.BridgeMessage(
-            "phone_to_pc", "ack", pairId, 3, Enumerable.Repeat((byte)0x62, 16).ToArray(), badAckPayload.RootElement.Clone()),
+            "phone_to_pc", "ack", pairId, 6, Enumerable.Repeat((byte)0x62, 16).ToArray(), badAckPayload.RootElement.Clone()),
             credentials, CancellationToken.None).GetAwaiter().GetResult();
         VerifyBridgeError(badAck, "manifest_mismatch", secret, pairId, "bridge_processor_ack_manifest_mismatch", checks);
     }
