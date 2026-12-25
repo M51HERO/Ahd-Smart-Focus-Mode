@@ -276,7 +276,7 @@ internal static class RuntimeSmokeCheck
         VerifyBridgeError(repeatedWrongDay, "replay_detected", secret, pairId, "bridge_processor_day_replay", checks);
 
         using var invalidPayload = JsonDocument.Parse(
-            $"""{{"dayId":"2031-05-14","manifestHash":null,"requestedTaskIds":["{task.Id}"],"zoneId":"UTC"}}""");
+            $$"""{"dayId":"2031-05-14","manifestHash":null,"requestedTaskIds":["{{task.Id}}"],"zoneId":"UTC"}""");
         var invalid = processor.ProcessAsync(new Covenant.Bridge.BridgeMessage(
             "phone_to_pc", "poll_request", pairId, 4, Enumerable.Repeat((byte)0x54, 16).ToArray(), invalidPayload.RootElement.Clone()),
             credentials, CancellationToken.None).GetAwaiter().GetResult();
@@ -293,7 +293,7 @@ internal static class RuntimeSmokeCheck
             "bridge_processor_ack", "A valid ACK is applied transactionally and returns no body.", checks);
 
         using var badAckPayload = JsonDocument.Parse(
-            $"""{{"ackSequence":{responseSequence + 100},"manifestHash":"{manifestHash}"}}""");
+            $$"""{"ackSequence":{{responseSequence + 100}},"manifestHash":"{{manifestHash}}"}""");
         var badAck = processor.ProcessAsync(new Covenant.Bridge.BridgeMessage(
             "phone_to_pc", "ack", pairId, 3, Enumerable.Repeat((byte)0x62, 16).ToArray(), badAckPayload.RootElement.Clone()),
             credentials, CancellationToken.None).GetAwaiter().GetResult();
