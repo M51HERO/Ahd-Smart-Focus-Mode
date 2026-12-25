@@ -15,16 +15,28 @@ import android.os.IBinder
 import android.os.Looper
 import android.util.Log
 import androidx.core.app.ServiceCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 class HeartbeatService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private var timezoneReceiverRegistered = false
     private var foregroundStarted = false
+    private val bridgeScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val phoneBridge by lazy { PhoneBridgeRuntime.get(this) }
     private val timezoneReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == Intent.ACTION_TIMEZONE_CHANGED) {
                 record("timezone_changed")
-                Log.i(TAG, "timezone_changed")
+                bridgeScope.launch { phoneBridge.clockChanged(systemZoneChanged = true) }
+            } else if (intent?.action == Intent.ACTION_TIME_CHANGED) {
+                record("wall_clock_changed")
+                bridgeScope.launch { phoneBridge.clockChanged(systemZoneChanged = false) }
             }
         }
     }
@@ -58,6 +70,7 @@ class HeartbeatService : Service() {
             }
 
             registerTimezoneReceiver()
+            startBridgePolling()
             record("service_created")
             handler.post(tick)
         }
@@ -73,6 +86,7 @@ class HeartbeatService : Service() {
     }
 
     override fun onDestroy() {
+        bridgeScope.cancel()
         handler.removeCallbacksAndMessages(null)
         if (timezoneReceiverRegistered) {
             unregisterReceiver(timezoneReceiver)
@@ -93,9 +107,30 @@ class HeartbeatService : Service() {
         Log.i(TAG, "heartbeat")
     }
 
+    private fun startBridgePolling() {
+        // Keep clock maintenance responsive even if a network request is in backoff.
+        bridgeScope.launch {
+            while (isActive) {
+                phoneBridge.refresh()
+                delay(POLL_INTERVAL_MS)
+            }
+        }
+        bridgeScope.launch {
+            var waitMs = POLL_INTERVAL_MS
+            while (isActive) {
+                when (phoneBridge.poll()) {
+                    BridgeSyncCode.CONNECTION_FAILED, BridgeSyncCode.PEER_REJECTED, BridgeSyncCode.ACK_PENDING ->
+                        waitMs = (waitMs * 2).coerceAtMost(MAX_POLL_INTERVAL_MS)
+                    else -> waitMs = POLL_INTERVAL_MS
+                }
+                delay(waitMs)
+            }
+        }
+    }
+
     private fun registerTimezoneReceiver() {
         if (timezoneReceiverRegistered) return
-        val filter = IntentFilter(Intent.ACTION_TIMEZONE_CHANGED)
+        val filter = IntentFilter(Intent.ACTION_TIMEZONE_CHANGED).apply { addAction(Intent.ACTION_TIME_CHANGED) }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(timezoneReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         else registerReceiver(timezoneReceiver, filter)
         timezoneReceiverRegistered = true
@@ -138,6 +173,8 @@ class HeartbeatService : Service() {
         private const val NOTIFICATION_ID = 10
         private const val LIFECYCLE_NOTIFICATION_ID = 11
         private const val HEARTBEAT_MS = 30_000L
+        private const val POLL_INTERVAL_MS = 60_000L
+        private const val MAX_POLL_INTERVAL_MS = 5 * POLL_INTERVAL_MS
         private const val MAX_EVENTS = 40
     }
 }

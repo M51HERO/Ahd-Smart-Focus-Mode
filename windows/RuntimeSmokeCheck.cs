@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.IO;
+using System.Net;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -209,6 +210,7 @@ internal static class RuntimeSmokeCheck
             CheckLegacyFrozenPlanCompatibility(folder, checks);
             CheckBridgeInbound(Path.Combine(folder, "bridge-inbound.db"), checks);
             CheckBridgeRequestProcessor(Path.Combine(folder, "bridge-processor.db"), checks);
+            CheckBridgeEnrollment(Path.Combine(folder, "pairing.dpapi"), checks);
 
             var cascadeDay = day.AddDays(1);
             var disposable = reloadedStore.AddTask("Cascade probe", "Personal", false);
@@ -255,6 +257,9 @@ internal static class RuntimeSmokeCheck
         Require(verified.IsValid && verified.Message!.MessageType == "poll_response" &&
                 verified.Message.Payload.GetProperty("dayId").GetString() == "2031-05-14",
             "bridge_processor_response_signature", "The processor response verifies against the active pairing generation.", checks);
+        var activePair = Covenant.Bridge.ProtocolV1MessageVerifier.EncodeBase64Url(pairId);
+        Require(store.GetCommitmentDelivery(day, activePair) == CommitmentDelivery.Waiting,
+            "bridge_delivery_waits_for_ack", "A signed poll alone does not mark the commitment delivered.", checks);
 
         var repeated = processor.ProcessAsync(request, credentials, CancellationToken.None).GetAwaiter().GetResult();
         VerifyBridgeError(repeated, "replay_detected", secret, pairId, "bridge_processor_replay", checks);
@@ -269,16 +274,21 @@ internal static class RuntimeSmokeCheck
         using var wrongDayPayload = JsonDocument.Parse(
             """{"dayId":"2031-05-13","manifestHash":null,"requestedTaskIds":[],"zoneId":"UTC"}""");
         var wrongDayRequest = new Covenant.Bridge.BridgeMessage(
-            "phone_to_pc", "poll_request", pairId, 3, Enumerable.Repeat((byte)0x53, 16).ToArray(), wrongDayPayload.RootElement.Clone());
+            "phone_to_pc", "poll_request", pairId, 2, Enumerable.Repeat((byte)0x53, 16).ToArray(), wrongDayPayload.RootElement.Clone());
         var wrongDay = processor.ProcessAsync(wrongDayRequest, credentials, CancellationToken.None).GetAwaiter().GetResult();
-        VerifyBridgeError(wrongDay, "invalid_message", secret, pairId, "bridge_processor_day_mismatch", checks);
+        var wrongDayReply = Covenant.Bridge.ProtocolV1MessageVerifier.Verify(
+            wrongDay.Body!, wrongDay.Signature!, secret, pairId, "pc_to_phone");
+        Require(wrongDayReply.IsValid && wrongDayReply.Message!.MessageType == "poll_response" &&
+                wrongDayReply.Message.Payload.GetProperty("dayId").GetString() == "2031-05-14" &&
+                wrongDayReply.Message.Payload.GetProperty("pcTimeUtc").GetString() == "2031-05-14T12:00:00Z",
+            "bridge_processor_day_mismatch", "A poll for a different day gets the signed PC date and time for clock checking.", checks);
         var repeatedWrongDay = processor.ProcessAsync(wrongDayRequest, credentials, CancellationToken.None).GetAwaiter().GetResult();
-        VerifyBridgeError(repeatedWrongDay, "replay_detected", secret, pairId, "bridge_processor_day_replay", checks);
+        VerifyBridgeError(repeatedWrongDay, "replay_detected", secret, pairId, "bridge_processor_day_mismatch_replay", checks);
 
         using var invalidPayload = JsonDocument.Parse(
             $$"""{"dayId":"2031-05-14","manifestHash":null,"requestedTaskIds":["{{task.Id}}"],"zoneId":"UTC"}""");
         var invalid = processor.ProcessAsync(new Covenant.Bridge.BridgeMessage(
-            "phone_to_pc", "poll_request", pairId, 4, Enumerable.Repeat((byte)0x54, 16).ToArray(), invalidPayload.RootElement.Clone()),
+            "phone_to_pc", "poll_request", pairId, 3, Enumerable.Repeat((byte)0x54, 16).ToArray(), invalidPayload.RootElement.Clone()),
             credentials, CancellationToken.None).GetAwaiter().GetResult();
         VerifyBridgeError(invalid, "invalid_message", secret, pairId, "bridge_processor_invalid_message", checks);
 
@@ -287,17 +297,85 @@ internal static class RuntimeSmokeCheck
         using var ackPayload = JsonDocument.Parse(
             $"{{\"ackSequence\":{responseSequence},\"manifestHash\":\"{manifestHash}\"}}");
         var ack = new Covenant.Bridge.BridgeMessage(
-            "phone_to_pc", "ack", pairId, 5, Enumerable.Repeat((byte)0x61, 16).ToArray(), ackPayload.RootElement.Clone());
+            "phone_to_pc", "ack", pairId, 4, Enumerable.Repeat((byte)0x61, 16).ToArray(), ackPayload.RootElement.Clone());
         var ackResponse = processor.ProcessAsync(ack, credentials, CancellationToken.None).GetAwaiter().GetResult();
         Require(ackResponse.StatusCode == 204,
             "bridge_processor_ack", "A valid ACK is applied transactionally and returns no body.", checks);
+        Require(store.GetCommitmentDelivery(day, activePair) == CommitmentDelivery.Delivered &&
+                store.GetCommitmentDelivery(day, null) == CommitmentDelivery.Waiting &&
+                store.GetCommitmentDelivery(day.AddDays(1), activePair) == CommitmentDelivery.NoManifest,
+            "bridge_delivery_tracks_active_generation", "Delivery requires a frozen plan and a receipt for the current pairing.", checks);
 
         using var badAckPayload = JsonDocument.Parse(
             $$"""{"ackSequence":{{responseSequence + 100}},"manifestHash":"{{manifestHash}}"}""");
         var badAck = processor.ProcessAsync(new Covenant.Bridge.BridgeMessage(
-            "phone_to_pc", "ack", pairId, 6, Enumerable.Repeat((byte)0x62, 16).ToArray(), badAckPayload.RootElement.Clone()),
+            "phone_to_pc", "ack", pairId, 5, Enumerable.Repeat((byte)0x62, 16).ToArray(), badAckPayload.RootElement.Clone()),
             credentials, CancellationToken.None).GetAwaiter().GetResult();
         VerifyBridgeError(badAck, "manifest_mismatch", secret, pairId, "bridge_processor_ack_manifest_mismatch", checks);
+    }
+
+    private static void CheckBridgeEnrollment(string path, ConcurrentQueue<CheckResult> checks)
+    {
+        var store = new BridgePairingStore(path);
+        var address = IPAddress.Parse("192.168.1.15");
+        var now = new EnrollmentTestClock();
+        using var certificate = BridgeRuntimeService.CreateCertificate(address, now.GetUtcNow());
+        using var offers = new BridgePairingOffers(store, address, BridgeRuntimeService.DefaultPort, certificate, time: now);
+        Require(store.Load() is null, "bridge_no_pairing_before_enrollment", "A fresh profile has no active pairing.", checks);
+        var first = offers.Generate();
+        using var qr = JsonDocument.Parse(first.QrPayload);
+        var pairId = qr.RootElement.GetProperty("pairId").GetString();
+        var fingerprint = Covenant.Bridge.ProtocolV1MessageVerifier.EncodeBase64Url(
+            Covenant.Bridge.CertificateFingerprint.ComputeSha256(certificate));
+        Require(qr.RootElement.EnumerateObject().Count() == 6 &&
+                qr.RootElement.GetProperty("version").GetInt32() == 1 &&
+                qr.RootElement.GetProperty("certificateSha256").GetString() == fingerprint &&
+                qr.RootElement.GetProperty("endpoint").GetString() == "https://192.168.1.15:55382/v1/bridge",
+            "bridge_pairing_qr_contract", "The invitation advertises the v1 endpoint and the listener certificate fingerprint.", checks);
+
+        var confirm = PairingConfirmation(first);
+        using var invalid = offers.Consume("{}"u8);
+        using var enrolled = offers.Consume(confirm);
+        using var duplicate = offers.Consume(confirm);
+        Require(invalid is null && enrolled is not null && duplicate is null && offers.ActivePairId == pairId,
+            "bridge_pairing_consumed_once", "Only the matching canonical confirmation consumes the offer, once.", checks);
+        var recovered = new BridgePairingStore(path).Load() ?? throw new InvalidDataException("Pairing was not persisted.");
+        using var recoveredCertificate = recovered.Certificate;
+        using var recoveredCredentials = recovered.Credentials;
+        Require(recovered.PairId == pairId && recovered.Address.Equals(address) && recovered.Port == BridgeRuntimeService.DefaultPort &&
+                recoveredCertificate.HasPrivateKey && recoveredCertificate.RawData.SequenceEqual(certificate.RawData),
+            "bridge_pairing_survives_restart", "A reopened DPAPI store restores the active generation and the same TLS certificate.", checks);
+
+        var cancelled = offers.Generate();
+        cancelled.Cancel();
+        using var cancelledResult = offers.Consume(PairingConfirmation(cancelled));
+        var expired = offers.Generate();
+        now.Advance(TimeSpan.FromMinutes(5));
+        using var expiredResult = offers.Consume(PairingConfirmation(expired));
+        Require(cancelledResult is null && expiredResult is null && offers.ActivePairId == pairId,
+            "bridge_cancelled_or_expired_offer_keeps_pairing", "Cancelling or expiring a new offer leaves the current pairing intact.", checks);
+
+        var second = offers.Generate();
+        using var reenrolled = offers.Consume(PairingConfirmation(second));
+        using var oldResult = offers.Consume(confirm);
+        Require(reenrolled is not null && oldResult is null && offers.ActivePairId != pairId,
+            "bridge_repair_replaces_generation", "Consuming a fresh invitation replaces the generation; the old invitation stays consumed.", checks);
+    }
+
+    private static byte[] PairingConfirmation(PairingInvitation invitation)
+    {
+        using var qr = JsonDocument.Parse(invitation.QrPayload);
+        var pairId = qr.RootElement.GetProperty("pairId").GetString();
+        var token = qr.RootElement.GetProperty("token").GetString();
+        return Encoding.UTF8.GetBytes($$"""{"pairId":"{{pairId}}","token":"{{token}}"}""");
+    }
+
+    private sealed class EnrollmentTestClock : TimeProvider
+    {
+        private long _elapsed;
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public override long GetTimestamp() => _elapsed;
+        internal void Advance(TimeSpan duration) => _elapsed += duration.Ticks;
     }
 
     private static Covenant.Bridge.BridgeMessage? VerifyBridgeError(

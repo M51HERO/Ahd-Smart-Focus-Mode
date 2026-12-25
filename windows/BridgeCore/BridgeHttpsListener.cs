@@ -55,6 +55,12 @@ public interface IBridgeRequestProcessor
         BridgeMessage message, BridgePairCredentials credentials, CancellationToken cancellationToken);
 }
 
+/// <summary>Consumes an enrollment offer and durably publishes the new pairing before returning it.</summary>
+public interface IBridgePairEnrollment
+{
+    BridgePairCredentials? Consume(ReadOnlySpan<byte> body);
+}
+
 /// <summary>
 /// Serializes request authentication/application with pairing replacement. A request holds this gate
 /// from verification through response signing, so a replacement cannot race an authenticated message.
@@ -62,16 +68,16 @@ public interface IBridgeRequestProcessor
 public sealed class BridgePairGeneration : IDisposable
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private BridgePairCredentials _credentials;
+    private BridgePairCredentials? _credentials;
     private bool _disposed;
 
-    public BridgePairGeneration(BridgePairCredentials credentials)
+    public BridgePairGeneration(BridgePairCredentials? credentials = null)
     {
-        _credentials = credentials ?? throw new ArgumentNullException(nameof(credentials));
+        _credentials = credentials;
     }
 
     internal async Task<T> ExecuteAsync<T>(
-        Func<BridgePairCredentials, Task<T>> operation, CancellationToken cancellationToken)
+        Func<BridgePairCredentials?, Task<T>> operation, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(operation);
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -87,7 +93,7 @@ public sealed class BridgePairGeneration : IDisposable
     }
 
     internal async Task ExecuteAsync(
-        Func<BridgePairCredentials, Task> operation, CancellationToken cancellationToken)
+        Func<BridgePairCredentials?, Task> operation, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(operation);
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -112,12 +118,31 @@ public sealed class BridgePairGeneration : IDisposable
             ObjectDisposedException.ThrowIf(_disposed, this);
             var previous = _credentials;
             _credentials = replacement;
-            previous.Dispose();
+            previous?.Dispose();
         }
         catch
         {
             replacement.Dispose();
             throw;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    internal async Task<bool> EnrollAsync(IBridgePairEnrollment enrollment, byte[] body, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            var replacement = enrollment.Consume(body);
+            if (replacement is null) return false;
+            var previous = _credentials;
+            _credentials = replacement;
+            previous?.Dispose();
+            return true;
         }
         finally
         {
@@ -132,12 +157,11 @@ public sealed class BridgePairGeneration : IDisposable
         {
             if (_disposed) return;
             _disposed = true;
-            _credentials.Dispose();
+            _credentials?.Dispose();
         }
         finally
         {
             _gate.Release();
-            _gate.Dispose();
         }
     }
 }
@@ -151,6 +175,7 @@ public sealed class BridgeHttpsListener : IAsyncDisposable
     private readonly IBridgeRequestProcessor _processor;
     private readonly X509Certificate2 _certificate;
     private readonly bool _ownsPairGeneration;
+    private readonly IBridgePairEnrollment? _enrollment;
     private bool _started;
 
     public BridgeHttpsListener(
@@ -168,8 +193,9 @@ public sealed class BridgeHttpsListener : IAsyncDisposable
         int port,
         X509Certificate2 certificate,
         BridgePairGeneration pairGeneration,
-        IBridgeRequestProcessor processor)
-        : this(bindAddress, port, certificate, pairGeneration, processor, false)
+        IBridgeRequestProcessor processor,
+        IBridgePairEnrollment? enrollment = null)
+        : this(bindAddress, port, certificate, pairGeneration, processor, false, enrollment)
     {
     }
 
@@ -179,7 +205,8 @@ public sealed class BridgeHttpsListener : IAsyncDisposable
         X509Certificate2 certificate,
         BridgePairGeneration pairGeneration,
         IBridgeRequestProcessor processor,
-        bool ownsPairGeneration)
+        bool ownsPairGeneration,
+        IBridgePairEnrollment? enrollment = null)
     {
         LocalEndpointPolicy.Validate(bindAddress, port, certificate);
         ArgumentNullException.ThrowIfNull(pairGeneration);
@@ -188,6 +215,7 @@ public sealed class BridgeHttpsListener : IAsyncDisposable
         _processor = processor;
         _certificate = certificate;
         _ownsPairGeneration = ownsPairGeneration;
+        _enrollment = enrollment;
         BindAddress = bindAddress;
         Port = port;
 
@@ -243,8 +271,8 @@ public sealed class BridgeHttpsListener : IAsyncDisposable
         context.Response.Headers.Pragma = "no-cache";
 
         var requestFeature = context.Features.Get<IHttpRequestFeature>();
-        if (!string.Equals(requestFeature?.RawTarget, "/v1/bridge", StringComparison.Ordinal)
-            || !HttpMethods.IsPost(context.Request.Method))
+        var isEnrollment = requestFeature?.RawTarget == "/v1/pair" && _enrollment is not null;
+        if ((!isEnrollment && requestFeature?.RawTarget != "/v1/bridge") || !HttpMethods.IsPost(context.Request.Method))
         {
             context.Response.StatusCode = StatusCodes.Status404NotFound;
             return;
@@ -270,7 +298,8 @@ public sealed class BridgeHttpsListener : IAsyncDisposable
             await WriteGenericAsync(context, StatusCodes.Status400BadRequest, "{\"code\":\"invalid_message\"}").ConfigureAwait(false);
             return;
         }
-        if (context.Request.ContentLength is <= 0 or > MaxBodyBytes)
+        var bodyLimit = isEnrollment ? 256 : MaxBodyBytes;
+        if (context.Request.ContentLength <= 0 || context.Request.ContentLength > bodyLimit)
         {
             context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
             return;
@@ -288,8 +317,33 @@ public sealed class BridgeHttpsListener : IAsyncDisposable
             return;
         }
 
+        if (isEnrollment)
+        {
+            try
+            {
+                if (await _pairGeneration.EnrollAsync(_enrollment!, body, context.RequestAborted).ConfigureAwait(false))
+                    context.Response.StatusCode = StatusCodes.Status204NoContent;
+                else
+                    await WriteGenericAsync(context, StatusCodes.Status401Unauthorized, """{"code":"unauthorized"}""").ConfigureAwait(false);
+            }
+            catch (Exception) when (!context.RequestAborted.IsCancellationRequested)
+            {
+                context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(body);
+            }
+            return;
+        }
+
         await _pairGeneration.ExecuteAsync(async pair =>
         {
+            if (pair is null)
+            {
+                await WriteGenericAsync(context, StatusCodes.Status401Unauthorized, """{"code":"unauthorized"}""").ConfigureAwait(false);
+                return;
+            }
             var signatures = context.Request.Headers["X-Covenant-Signature"];
             var verified = ProtocolV1MessageVerifier.Verify(body, signatures.Count == 1 ? signatures[0] : null, pair.Secret, pair.PairId, "phone_to_pc");
             if (!verified.IsValid)

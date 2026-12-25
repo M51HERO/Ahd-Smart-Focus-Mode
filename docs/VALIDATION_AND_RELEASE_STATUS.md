@@ -4,6 +4,17 @@
 
 ## مصدر الأدلة
 
+أكمل [CI #82](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51801497497) على الالتزام `87f0402d7e424dddd05667f47a666c1d125ea4f0` اختبارات Python وبناء Android واختبارات JVM وفحصَي المحاكي API 29 و36. نجح بناء Windows وفحوص BridgeCore، ثم فشل فحص WPF عند إقرار المزامنة. سجّل الاختبار طلبًا بالرقم التسلسلي 3 ثم أرسل إقرارًا بالرقم 2، فرفضه التطبيق وفق قاعدة ترتيب الرسائل. تخطّى GitHub نشر حزم الاختبار. يحفظ [تقرير تشغيل Windows](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51801497497/artifacts/17854633692) دليل الفشل.
+
+صحّح الالتزام `efee33f1793603777b988f9a25015b2e1075e4d5` أرقام الإقرار في الاختبار. اجتازت وظائف Windows وAndroid وPython جميعها في [CI #83](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51809758690)، بما فيها تشغيل WPF ومحاكي Android على API 29 و36. نشر GitHub الحزمتين بعد نجاح تلك الوظائف. تنتهي صلاحية الحزمتين في 2027-03-25. البصمات أدناه هي بصمات الأرشيفات المسجلة لدى GitHub. لا يشمل هذا التشغيل تغييرات الاقتران اللاحقة أو قبول الأجهزة الفعلية.
+
+| حزمة اختبار CI #83 | SHA-256 للأرشيف |
+|---|---|
+| [Android APK](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51809758690/artifacts/17857994502) | `6c9d84ccc5b993fe0a4a523ca601e0fdafdadf5b3757d0a4662c41d9612b5b58` |
+| [Windows ZIP](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51809758690/artifacts/17858482095) | `b9577cb7ffe063d938638c488e0e4840b4759b0ae42454d8da87f25719b00cb2` |
+
+أدلة التشغيل [Android API 29](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51809758690/artifacts/17858920260) و[Android API 36](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51809758690/artifacts/17858560784) و[Android JVM](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51809758690/artifacts/17858500091) و[Windows WPF](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51809758690/artifacts/17857807126) و[Python](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51809758690/artifacts/17858330451).
+
 على commit `b2b6ff560d266c353cce22d5692734cb430e363f` أصلح commit `b2b6ff5` خطأ C# في `RuntimeSmokeCheck.cs` كان يمنع Windows publish في CI #76. أعيد تشغيل #77 مرتين، ثم شُغّل #78 باستخدام `validation_only: true`. انتهت المحاولات الثلاث بفشل جميع وظائف Android وWindows وPython خلال 7–18 ثانية قبل تنفيذ أي خطوة workflow، ولم تُنشأ سجلات قابلة للتنزيل (HTTP 404 عند طلب job logs). لذلك لا تثبت هذه التشغيلات فشلًا جديدًا في المصدر ولا نجاح البناء، ولم تُشغّل وظيفة نشر الحزم. [CI #77](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51778308730) و[CI #78](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51782230381).
 
 شغّلت محليًا في 2026-12-25 اختبارات `test_verify_android_results` الأربعة واختبارات `protocol/tests` الاثني عشر باستخدام Python 3.15.0، ونجحت جميعها. هذه نتيجة محلية جزئية ولا تعوّض بناء Android أو Windows أو اختبارات instrumentation على CI.

@@ -1,8 +1,8 @@
 # Windows M4 bridge status
 
-**Status date:** 2026-12-22 (UTC)
+**Status date:** 2026-12-25 (UTC)
 
-This milestone adds a Windows-side protocol core and an automated smoke executable. It is not a complete M4 pairing or sync implementation, and it is not a release acceptance record.
+The WPF app now includes a Windows-side pairing and sync implementation. Validation of the new pairing flow remains open. See [validation and release status](VALIDATION_AND_RELEASE_STATUS.md) for CI and package evidence.
 
 The windows/BridgeCore directory contains the PROTOCOL_V1 HMAC/canonical-message verifier, an HTTPS-only Kestrel listener bound to an explicit private IPv4 endpoint, local endpoint checks, and DurableReplayLedger. The ledger records nonce and per-direction sequence state in a JSON file, flushes the temporary file before replacement, and uses a named mutex plus a reload under that lock so multiple live instances do not make decisions from stale state. The Windows workflow runs windows/BridgeCore.Smoke, which checks valid and missing/tampered signatures, nonce and stale-sequence rejection, cross-instance refresh, and persistence after reload.
 
@@ -12,7 +12,14 @@ The immutable frozen-plan store was added in commit 977471d5812b5d1032c6f9fa694d
 
 Commit 2f4d2cab adds detection for legacy frozen plans that lack a manifest. It keeps the legacy plan frozen, blocks edits/deletion of referenced tasks, and shows a clear compatibility message rather than generating a snapshot silently. CI #51 identified and failed on a C# smoke compile issue; commit 5b7e5e6 fixed it, and CI #52 passed the Windows compatibility smoke and all other jobs. The Android runtime reports are artifacts 17518184428 (API 29, sha256:e3881a8f084b79ea60d183ad961c0f5eaf90bcea9eaa6b524d7b31706455b884) and 17519120240 (API 36, sha256:32f7fdd9830d58a36996a388eae55de77e8ebb394d30416ef7b5d2558af24e21).
 
-The app still does not reference Covenant.Bridge.Core.csproj. There is no implemented one-use QR pairing flow, pairing-secret/certificate-fingerprint persistence, Android HTTPS client with certificate pinning, or application-backed IBridgeRequestProcessor. The replay ledger remains separate JSON storage and is not transactionally coupled to manifest data, task status, or acknowledgement event storage. These gaps prevent meeting the protocol's atomic apply requirements and prevent an end-to-end pairing/sync claim. Keep Windows M4 and final release gated until that integration is implemented and exercised in CI and on real devices.
+## Current Windows implementation
+
+- **Pair phone** displays a one-use QR code for an explicitly selected private IPv4 address. A matching confirmation over pinned HTTPS activates the pairing. The invitation expires after five minutes or when the pairing window is closed. The Windows user profile stores the active pairing and TLS private key in one DPAPI-protected record.
+- WPF uses the BridgeCore HTTPS listener and the SQLite task store. Accepted polls and acknowledgements commit replay state with the corresponding response or receipt records. The status line and tray show delivery only for a frozen plan with a receipt for the active pairing.
+- The updated WPF smoke covers invitation shape, one-use confirmation, cancellation and expiry, persistence and rotation, signed PC date reporting, and delivery after an acknowledgement. These checks still need a completed run against the updated implementation. The smoke calls the enrollment and request processors directly, so a real phone and PC on the same private LAN must still verify QR scanning, pinned HTTPS, firewall configuration, restart, re-pairing and delivery.
+- A local run passed all 12 Python protocol tests. Syntax parsing found no errors in the changed Windows C#, XAML and project files. The local host has the .NET runtime without an SDK, so these results do not establish a build or WPF launch for the updated source.
+
+Final release remains gated on the required real-device field acceptance.
 
 To run the automated core checks on a machine with the .NET 10 SDK:
 

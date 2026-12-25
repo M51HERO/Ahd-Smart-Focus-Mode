@@ -1,0 +1,101 @@
+package io.github.m51hero.covenant
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import java.time.Instant
+import java.time.ZoneId
+import java.util.UUID
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class PhoneBridgeStoreTest {
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val database = "test-covenant-bridge-${UUID.randomUUID()}.db"
+    private var store = PhoneBridgeStore(context, database)
+    private val now = BridgeClock(Instant.parse("2026-12-25T12:30:00Z").toEpochMilli(), 5_000L, 1)
+    private val zone = ZoneId.of("Asia/Damascus")
+    private val manifest = Json.parseToJsonElement("""{"dayId":"2026-12-25","zoneId":"Asia/Damascus","policy":{},"tasks":[{"id":"first","ordinal":0,"parentId":null,"required":true}]}""") as JsonObject
+    private val hash = ProtocolV1Codec.manifestHash(manifest)
+
+    @After fun cleanUp() { store.close(); context.deleteDatabase(database) }
+
+    @Test fun persistsSequenceNonceAndFrozenCommitmentAcrossReopenAndRepair() {
+        store.requestZone(zone, now)
+        val pair = ByteArray(16)
+        assertEquals(1uL, store.reserveSequence(pair))
+        val original = reply(pair, 10, 1)
+        val initial = requireNotNull(store.request(now))
+        assertNull(initial.frozen)
+        assertEquals(hash, store.apply(initial, original, now).acknowledgeHash)
+        reopen()
+        assertEquals(2uL, store.reserveSequence(pair))
+        val pinned = requireNotNull(store.request(now))
+        assertEquals(hash, pinned.frozen?.hash)
+        assertEquals(PendingBridgeAck(hash, 10uL), store.pendingAck(pair))
+        assertEquals(BridgeSyncCode.PEER_REJECTED, store.apply(pinned, reply(pair, 11, 1), now).code)
+        assertEquals(BridgeSyncCode.PEER_REJECTED, store.apply(pinned, reply(pair, 10, 2), now).code)
+        assertNull(store.apply(pinned, reply(pair, 11, 2, includeManifest = false), now).acknowledgeHash)
+        val pending = requireNotNull(store.pendingAck(pair))
+        assertEquals(10uL, pending.responseSequence)
+        store.clearAck(pair, pending)
+        assertNull(store.pendingAck(pair))
+        val otherPair = ByteArray(16) { 2 }
+        assertEquals(1uL, store.reserveSequence(otherPair))
+        assertEquals(hash, store.apply(pinned, reply(otherPair, 1, 1), now).acknowledgeHash)
+        assertEquals(hash, store.request(now)?.frozen?.hash)
+    }
+
+    @Test fun grantAndReplayLedgerRollbackWhenStoringTheGrantEventFails() {
+        store.requestZone(zone, now)
+        val pair = ByteArray(16)
+        store.apply(requireNotNull(store.request(now)), reply(pair, 1, 1), now)
+        val pinned = requireNotNull(store.request(now))
+        val completed = reply(pair, 2, 2, true)
+        store.writableDatabase.execSQL("CREATE TRIGGER fail_grant BEFORE INSERT ON bridge_event WHEN NEW.kind='bridge_exemption_granted' BEGIN SELECT RAISE(ABORT, 'test failure'); END")
+        assertThrows(android.database.SQLException::class.java) { store.apply(pinned, completed, now) }
+        assertNull(store.status(now).expiry)
+        store.writableDatabase.execSQL("DROP TRIGGER fail_grant")
+        assertEquals(BridgeSyncCode.EXEMPT, store.apply(pinned, completed, now).code)
+        assertTrue("bridge_exemption_granted" in store.recentEvents())
+        reopen()
+        assertNotNull(store.status(now).expiry)
+        val rebooted = now.copy(bootCount = now.bootCount + 1, elapsedMs = 100)
+        assertNull(store.status(rebooted).expiry)
+        assertTrue("bridge_reboot" in store.recentEvents())
+        assertEquals(BridgeSyncCode.EXEMPT, store.apply(pinned, reply(pair, 3, 3, true), rebooted).code)
+    }
+
+    @Test fun cancellingZoneChangeAndSystemZoneBroadcastPreserveManifestAndRevokeExemption() {
+        store.requestZone(zone, now)
+        val pair = ByteArray(16)
+        store.apply(requireNotNull(store.request(now)), reply(pair, 1, 1), now)
+        store.apply(requireNotNull(store.request(now)), reply(pair, 2, 2, true), now)
+        store.requestZone(ZoneId.of("Europe/Paris"), now)
+        assertEquals("Europe/Paris", store.status(now).pendingZoneId)
+        store.cancelZoneChange(now)
+        assertNull(store.status(now).pendingZoneId)
+        store.clockChanged(now, systemZoneChanged = true)
+        assertNull(store.status(now).expiry)
+        assertEquals(hash, store.request(now)?.frozen?.hash)
+    }
+
+    private fun reply(pair: ByteArray, sequence: Int, nonce: Byte, complete: Boolean = false, includeManifest: Boolean = true): ProtocolV1Message {
+        val tasks = if (complete) """[{"id":"first","state":"completed"}]""" else "[]"
+        val wireManifest = if (includeManifest) manifest.toString() else "null"
+        val payload = Json.parseToJsonElement("""{"dayId":"2026-12-25","zoneId":"Asia/Damascus","manifestHash":"$hash","manifest":$wireManifest,"tasks":$tasks,"pcTimeUtc":"2026-12-25T12:30:00Z"}""") as JsonObject
+        val secret = ByteArray(32)
+        val signed = ProtocolV1Codec.buildMessage(secret, "poll_response", "pc_to_phone", pair, sequence.toULong(), ByteArray(16) { nonce }, payload)
+        return ProtocolV1Codec.verifyAndParse(secret, signed.body, signed.signature, pair, "pc_to_phone")
+    }
+
+    private fun reopen() { store.close(); store = PhoneBridgeStore(context, database) }
+}

@@ -46,6 +46,7 @@ class MainActivity : ComponentActivity() {
     private val admin by lazy { ComponentName(this, CovenantDeviceAdminReceiver::class.java) }
     private val facePipeline: FaceCapturePipeline = UnavailableFaceCapturePipeline()
     private val faceStore by lazy { FaceIdentityStore(this, facePipeline.modelContractId) }
+    private val phoneBridge by lazy { PhoneBridgeRuntime.get(this) }
     private var state by mutableStateOf(GuardianState(false, false, false, false, "لم تصل نبضة بعد", emptyList()))
     private var cameraPreviewActive by mutableStateOf(false)
     private var faceStatus by mutableStateOf("")
@@ -59,7 +60,7 @@ class MainActivity : ComponentActivity() {
         }
         refresh()
         scheduleMonitor()
-        setContent { CovenantTheme { CovenantScreen(state, faceStatus, facePipeline.isReady, ::enableAdmin, ::lockNow, ::startGuardian, ::stopGuardian, ::startCameraPreview, ::stopCameraPreview, ::onCameraError, ::verifyOwnerFace, ::enrollOwnerFace, ::refresh) } }
+        setContent { CovenantTheme { CovenantScreen(state, faceStatus, facePipeline.isReady, ::enableAdmin, ::lockNow, ::startGuardian, ::stopGuardian, ::startCameraPreview, ::stopCameraPreview, ::onCameraError, ::verifyOwnerFace, ::enrollOwnerFace, ::refresh, phoneBridge) } }
     }
 
     override fun onResume() {
@@ -257,6 +258,7 @@ private fun CovenantScreen(
     verifyOwnerFace: () -> Unit,
     enrollOwnerFace: () -> Unit,
     refresh: () -> Unit,
+    phoneBridge: PhoneBridgeRuntime,
 ) {
     LazyColumn(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
@@ -314,6 +316,7 @@ private fun CovenantScreen(
         }
         item { Text("السجل الأخير", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
         items(state.events) { event -> Text(event, style = MaterialTheme.typography.bodySmall) }
+        item { PhoneBridgeSetup(phoneBridge, onScanStarted = stopCamera) }
     }
 }
 

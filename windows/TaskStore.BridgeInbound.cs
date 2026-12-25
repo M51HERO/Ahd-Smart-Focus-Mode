@@ -20,11 +20,29 @@ internal enum BridgeInboundDecision
 internal sealed record BridgePollResult(
     BridgeInboundDecision Decision, ulong ResponseSequence = 0, byte[]? CanonicalPayload = null);
 
+internal enum CommitmentDelivery { NoManifest, Waiting, Delivered }
+
 internal sealed partial class TaskStore
 {
     private const string PhoneToPc = "phone_to_pc";
     private const int MaxBridgePayloadBytes = 48 * 1024;
     private const int MaxReplyRangesPerPairDay = 128;
+
+    internal CommitmentDelivery GetCommitmentDelivery(DateOnly day, string? activePairId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT CASE
+                WHEN NOT EXISTS (SELECT 1 FROM FrozenManifests WHERE Day = $day) THEN 0
+                WHEN EXISTS (SELECT 1 FROM BridgeCommitmentReceipts WHERE Day = $day AND PairId = $pair) THEN 2
+                ELSE 1 END
+            """;
+        command.Parameters.AddWithValue("$day", day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        command.Parameters.Add("$pair", SqliteType.Blob).Value = activePairId is null ? DBNull.Value :
+            Convert.FromBase64String(activePairId.Replace('-', '+').Replace('_', '/') + "==");
+        return (CommitmentDelivery)Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture);
+    }
 
     internal static DateOnly GetBridgeDay(string zoneId, DateTimeOffset now)
     {
@@ -65,7 +83,8 @@ internal sealed partial class TaskStore
     // and serialize its use against re-pairing. Use the PC clock, never a timestamp from the payload.
     internal BridgePollResult ProcessVerifiedBridgePoll(
         ReadOnlySpan<byte> authenticatedPairId, ulong sequence, ReadOnlySpan<byte> nonce,
-        string zoneId, string? manifestHash, IReadOnlyList<string> requestedTaskIds, DateTimeOffset now)
+        string zoneId, string? manifestHash, IReadOnlyList<string> requestedTaskIds, DateTimeOffset now,
+        string? requestedDayId = null)
     {
         if (manifestHash is null && requestedTaskIds.Count != 0)
             return new(BridgeInboundDecision.InvalidMessage);
@@ -83,8 +102,10 @@ internal sealed partial class TaskStore
         if (manifest is not null && !string.Equals(manifest.ZoneId, zoneId, StringComparison.Ordinal))
             return new(BridgeInboundDecision.ManifestMismatch);
 
-        // Always include the manifest when present, including on a matching hash. Only such replies are ackable.
-        var payload = BuildBridgePollPayload(connection, transaction, manifest, dayText, zoneId, requestedTaskIds, now);
+        // Include the PC-derived date and time even across a date mismatch so the phone can
+        // distinguish midnight rollover from clock skew. Do not apply task IDs from another day.
+        var statusIds = requestedDayId is null || requestedDayId == dayText ? requestedTaskIds : [];
+        var payload = BuildBridgePollPayload(connection, transaction, manifest, dayText, zoneId, statusIds, now);
         var pair = authenticatedPairId.ToArray();
         var responseSequence = ReserveBridgeResponseSequence(connection, transaction, pair);
         if (manifest is null)
@@ -183,6 +204,15 @@ internal sealed partial class TaskStore
         command.Parameters.Add("$sequence", SqliteType.Blob).Value = EncodeBridgeSequence(next);
         command.ExecuteNonQuery();
         return next;
+    }
+
+    internal ulong ReserveBridgeErrorSequence(ReadOnlySpan<byte> pairId)
+    {
+        using var connection = Open();
+        using var transaction = BeginBridgeWrite(connection);
+        var sequence = ReserveBridgeResponseSequence(connection, transaction, pairId.ToArray());
+        transaction.Commit();
+        return sequence;
     }
 
     private static byte[] EncodeBridgeSequence(ulong sequence)

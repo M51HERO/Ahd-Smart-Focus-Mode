@@ -250,7 +250,14 @@ object ProtocolV1Codec {
         val manifestValue = payload["manifest"]!!
         val statuses = payload["tasks"] as? JsonArray ?: throw IllegalArgumentException("tasks must be an array")
         if (manifestValue == JsonNull) {
-            require(hashValue == JsonNull && statuses.isEmpty()) { "an absent manifest cannot carry a hash or task status" }
+            if (hashValue == JsonNull) {
+                require(statuses.isEmpty()) { "a missing commitment cannot carry task statuses" }
+                return
+            }
+            // A peer can omit the manifest after the phone sent a matching hash. The apply
+            // layer must compare the hash and statuses with its saved manifest and request.
+            decodeBase64Url(hashValue.asString("manifestHash"), 32, "manifest hash")
+            validateStatuses(statuses, null)
             return
         }
         val manifest = manifestValue as? JsonObject ?: throw IllegalArgumentException("manifest must be an object or null")
@@ -262,13 +269,20 @@ object ProtocolV1Codec {
         require(MessageDigest.isEqual(suppliedHash, actualHash)) { "manifest hash mismatch" }
 
         val manifestIds = (manifest["tasks"] as JsonArray).map { (it as JsonObject).requiredString("id") }.toHashSet()
+        validateStatuses(statuses, manifestIds)
+    }
+
+    private fun validateStatuses(statuses: JsonArray, manifestIds: Set<String>?) {
+        require(statuses.size <= MAX_REQUESTED_TASK_IDS) { "too many task statuses" }
         val statusIds = HashSet<String>()
         statuses.forEach { element ->
             val status = element as? JsonObject ?: throw IllegalArgumentException("task status must be an object")
             requireKeys(status, "id", "state")
             val id = status.requiredString("id")
             val state = status.requiredString("state")
-            require(id in manifestIds && statusIds.add(id)) { "task status ID is absent from manifest or duplicated" }
+            require(id.isNotEmpty() && (manifestIds == null || id in manifestIds) && statusIds.add(id)) {
+                "task status ID is empty, absent from manifest, or duplicated"
+            }
             require(state in TASK_STATES) { "unknown task state" }
         }
     }

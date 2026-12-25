@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Covenant.Bridge;
@@ -45,15 +44,12 @@ internal sealed class TaskStoreBridgeRequestProcessor : IBridgeRequestProcessor
             .Select(item => item.GetString()!)
             .ToArray();
         var result = _store.ProcessVerifiedBridgePoll(
-            message.PairId, message.Sequence, message.Nonce, zoneId, manifestHash, requestedTaskIds, now);
+            message.PairId, message.Sequence, message.Nonce, zoneId, manifestHash, requestedTaskIds, now, dayId);
         if (result.Decision != BridgeInboundDecision.Accepted)
-            return CreateError(credentials, result.Decision, result.ResponseSequence, message.Sequence);
+            return CreateError(credentials, message.PairId, result.Decision);
 
-        var actualDayId = TaskStore.GetBridgeDay(zoneId, now).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-        if (!string.Equals(dayId, actualDayId, StringComparison.Ordinal))
-            return CreateError(credentials, BridgeInboundDecision.InvalidMessage, result.ResponseSequence, message.Sequence);
         if (result.CanonicalPayload is null)
-            return CreateError(credentials, BridgeInboundDecision.InvalidMessage, result.ResponseSequence, message.Sequence);
+            throw new InvalidOperationException("A successful poll must produce a payload.");
 
         using var responsePayload = JsonDocument.Parse(result.CanonicalPayload);
         return ProtocolV1MessageVerifier.CreateSignedMessage(
@@ -76,11 +72,11 @@ internal sealed class TaskStoreBridgeRequestProcessor : IBridgeRequestProcessor
             _clock());
         return decision == BridgeInboundDecision.Accepted
             ? BridgeSignedResponse.NoContent()
-            : CreateError(credentials, decision, 0, message.Sequence);
+            : CreateError(credentials, message.PairId, decision);
     }
 
-    private static BridgeSignedResponse CreateError(
-        BridgePairCredentials credentials, BridgeInboundDecision decision, ulong responseSequence, ulong requestSequence)
+    private BridgeSignedResponse CreateError(
+        BridgePairCredentials credentials, byte[] pairId, BridgeInboundDecision decision)
     {
         var code = decision switch
         {
@@ -90,7 +86,7 @@ internal sealed class TaskStoreBridgeRequestProcessor : IBridgeRequestProcessor
             BridgeInboundDecision.InvalidMessage => "invalid_message",
             _ => throw new ArgumentOutOfRangeException(nameof(decision))
         };
-        var sequence = responseSequence == 0 ? requestSequence : responseSequence;
+        var sequence = _store.ReserveBridgeErrorSequence(pairId);
         using var payload = JsonDocument.Parse($"{{\"code\":\"{code}\"}}");
         return ProtocolV1MessageVerifier.CreateSignedMessage(
             credentials, "error", sequence, RandomNumberGenerator.GetBytes(16), payload.RootElement);

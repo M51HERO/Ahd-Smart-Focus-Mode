@@ -16,9 +16,6 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** A decision made from a verified face embedding. */
-enum class FaceDecision { OWNER, NOT_OWNER, UNVERIFIABLE }
-
 data class FaceVerification(
     val decision: FaceDecision,
     val score: Float? = null,

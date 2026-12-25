@@ -33,6 +33,11 @@ REQUIRED_TESTS_BY_CLASS = {
         "streamingIntegrityCheckAcceptsExactBytes",
         "streamingIntegrityCheckRejectsModifiedAndTruncatedBytes",
     },
+    "io.github.m51hero.covenant.PhoneBridgeStoreTest": {
+        "persistsSequenceNonceAndFrozenCommitmentAcrossReopenAndRepair",
+        "grantAndReplayLedgerRollbackWhenStoringTheGrantEventFails",
+        "cancellingZoneChangeAndSystemZoneBroadcastPreserveManifestAndRevokeExemption",
+    },
 }
 REQUIRED_TESTS = set().union(*REQUIRED_TESTS_BY_CLASS.values())
 TEST_CLASS = "io.github.m51hero.covenant.GuardianRuntimeTest"

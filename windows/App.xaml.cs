@@ -12,7 +12,9 @@ public partial class App : System.Windows.Application
     private Forms.ToolStripMenuItem? _quickEntryMenuItem;
     private Forms.ToolStripMenuItem? _exitMenuItem;
     private BridgeRuntimeService? _bridgeRuntime;
+    private Mutex? _instanceMutex;
     internal bool IsShuttingDown { get; private set; }
+    internal BridgeRuntimeService? BridgeRuntime => _bridgeRuntime;
 
     private async void Application_Startup(object sender, StartupEventArgs e)
     {
@@ -32,17 +34,29 @@ public partial class App : System.Windows.Application
             return;
         }
 
+        // Prevent two listeners from holding different pairing generations for one user profile.
+        using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
+        _instanceMutex = new Mutex(false, $@"Global\Covenant-Bridge-{identity.User!.Value}");
+        try
+        {
+            if (!_instanceMutex.WaitOne(0))
+            {
+                _instanceMutex.Dispose();
+                _instanceMutex = null;
+                Shutdown();
+                return;
+            }
+        }
+        catch (AbandonedMutexException) { }
+
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        _bridgeRuntime = new BridgeRuntimeService(new TaskStore());
         var window = new MainWindow();
         MainWindow = window;
         InitializeTrayIcon(window);
         window.SourceInitialized += (_, _) => window.RegisterGlobalQuickEntryShortcut();
         window.Show();
 
-        _bridgeRuntime = new BridgeRuntimeService(
-            new TaskStore(),
-            new UnconfiguredBridgePairingProvider(),
-            (_, diagnostic) => Trace.TraceInformation(diagnostic));
         await _bridgeRuntime.StartAsync();
     }
 
@@ -131,5 +145,8 @@ public partial class App : System.Windows.Application
         _bridgeRuntime = null;
         _trayIcon?.Dispose();
         _trayIcon = null;
+        _instanceMutex?.ReleaseMutex();
+        _instanceMutex?.Dispose();
+        _instanceMutex = null;
     }
 }

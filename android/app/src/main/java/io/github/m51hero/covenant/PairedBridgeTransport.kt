@@ -7,7 +7,6 @@ import java.net.Proxy
 import java.net.URL
 import java.security.GeneralSecurityException
 import java.security.MessageDigest
-import java.security.cert.CertPathValidator
 import java.security.cert.CertificateException
 import java.security.cert.CertificateFactory
 import java.security.cert.PKIXParameters
@@ -27,21 +26,42 @@ import javax.net.ssl.X509TrustManager
 internal class PairedBridgeTransport(private val credentials: PairingCredentials) {
     private val endpoint = bridgeUrl(credentials.endpoint)
 
-    fun exchange(request: ProtocolV1SignedMessage): ProtocolV1Message {
+    fun exchange(request: ProtocolV1SignedMessage): ProtocolV1Message =
+        submit(request, "poll_request") ?: throw ProtocolException("Missing bridge poll response.")
+
+    fun acknowledge(request: ProtocolV1SignedMessage) {
+        if (submit(request, "ack") != null) throw ProtocolException("Bridge did not accept the acknowledgement.")
+    }
+
+    fun pair(invitation: BridgeInvitation) {
+        require(invitation.credentials === credentials) { "Invitation does not match these credentials." }
+        val body = invitation.confirmationBody()
+        try {
+            post(URL(endpoint, "/v1/pair"), body, null) { connection ->
+                requireEmptySuccess(connection, connection.responseCode)
+            }
+        } finally {
+            body.fill(0)
+        }
+    }
+
+    private fun submit(request: ProtocolV1SignedMessage, requestType: String): ProtocolV1Message? {
         require(request.body.size in 1..ProtocolV1Codec.MAX_BODY_BYTES) { "Invalid request body size." }
         val body = request.body.copyOf()
         val secret = credentials.pairSecret
         try {
             val pairId = credentials.pairId
             val sent = ProtocolV1Codec.verifyAndParse(secret, body, request.signature, pairId, "phone_to_pc")
-            require(sent.messageType == "poll_request" || sent.messageType == "ack") {
+            require(sent.messageType == requestType) {
                 "Unsupported bridge request type."
             }
 
-            val connection = newConnection(body.size, request.signature)
-            try {
-                connection.outputStream.use { it.write(body) }
+            return post(endpoint, body, request.signature) { connection ->
                 val status = connection.responseCode
+                if (requestType == "ack" && status == HttpsURLConnection.HTTP_NO_CONTENT) {
+                    requireEmptySuccess(connection, status)
+                    return@post null
+                }
                 if (status != HttpsURLConnection.HTTP_OK) {
                     throw ProtocolException("Unexpected bridge HTTP status: $status.")
                 }
@@ -53,21 +73,19 @@ internal class PairedBridgeTransport(private val credentials: PairingCredentials
                 if (message.messageType != "poll_response" && message.messageType != "error") {
                     throw ProtocolException("Unsupported bridge response type.")
                 }
-                return message
-            } finally {
-                connection.disconnect()
+                message
             }
         } finally {
             secret.fill(0)
         }
     }
 
-    private fun newConnection(bodySize: Int, signature: String): HttpsURLConnection {
+    private fun <T> post(url: URL, body: ByteArray, signature: String?, receive: (HttpsURLConnection) -> T): T {
         // A fresh TLS context prevents session or connection reuse across exchanges.
         val tls = SSLContext.getInstance("TLS").apply {
             init(null, arrayOf(PairedBridgeTrustManager(endpoint.host, credentials.certificateSha256)), null)
         }
-        return (endpoint.openConnection(Proxy.NO_PROXY) as HttpsURLConnection).apply {
+        val connection = (url.openConnection(Proxy.NO_PROXY) as HttpsURLConnection).apply {
             sslSocketFactory = tls.socketFactory
             // Keep the HTTPS client's hostname verification in addition to the pinned IP SAN check.
             instanceFollowRedirects = false
@@ -76,12 +94,26 @@ internal class PairedBridgeTransport(private val credentials: PairingCredentials
             readTimeout = READ_TIMEOUT_MS
             requestMethod = "POST"
             doOutput = true
-            setFixedLengthStreamingMode(bodySize)
+            setFixedLengthStreamingMode(body.size)
             setRequestProperty("Content-Type", CONTENT_TYPE)
             setRequestProperty("Accept-Encoding", "identity")
             setRequestProperty("Connection", "close")
-            setRequestProperty(SIGNATURE_HEADER, signature)
+            signature?.let { setRequestProperty(SIGNATURE_HEADER, it) }
         }
+        return try {
+            connection.outputStream.use { it.write(body) }
+            receive(connection)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun requireEmptySuccess(connection: HttpsURLConnection, status: Int) {
+        if (status != HttpsURLConnection.HTTP_NO_CONTENT) throw ProtocolException("Bridge did not confirm the request.")
+        val headers = connection.headerFields.entries.filter { it.key != null }
+        if (headers.any { it.key.equals("Transfer-Encoding", true) || it.key.equals("Content-Encoding", true) } ||
+            headers.filter { it.key.equals("Content-Length", true) }.flatMap { it.value }.let { it.isNotEmpty() && it != listOf("0") }
+        ) throw ProtocolException("Invalid framing for an empty bridge response.")
     }
 
     companion object {

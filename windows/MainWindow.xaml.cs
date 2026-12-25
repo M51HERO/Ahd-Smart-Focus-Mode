@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Threading;
 using System.Runtime.InteropServices;
 
 namespace Covenant;
@@ -14,7 +15,10 @@ public partial class MainWindow : Window
     private readonly TaskStore _store = new();
     private readonly ObservableCollection<CovenantTask> _allTasks = new();
     private readonly ObservableCollection<CovenantTask> _visibleTasks = new();
-    private readonly DateOnly _tomorrow = DateOnly.FromDateTime(DateTime.Now).AddDays(1);
+    private DateOnly _tomorrow = DateOnly.FromDateTime(DateTime.Now).AddDays(1);
+    private readonly DispatcherTimer _commitmentTimer = new() { Interval = TimeSpan.FromSeconds(5) };
+    private PairingWindow? _pairingWindow;
+    private bool _reloadingPlan;
     private bool _tomorrowFrozen;
     private bool _tomorrowLegacyFrozen;
     private bool _resettingInvalidCompletion;
@@ -27,6 +31,8 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         DataContext = this;
+        _commitmentTimer.Tick += (_, _) => RefreshCommitment();
+        Closed += (_, _) => _commitmentTimer.Stop();
         ApplyLocalization();
     }
 
@@ -37,6 +43,7 @@ public partial class MainWindow : Window
         ProductNameText.Text = AppLocalization.ProductName;
         DescriptionText.Text = AppLocalization.Description;
         LanguageButton.Content = AppLocalization.LanguageButton;
+        PairPhoneButton.Content = AppLocalization.PairPhone;
         AddHeadingText.Text = AppLocalization.AddHeading;
         TaskTitleInput.ToolTip = AppLocalization.TaskTitlePlaceholder;
         RequiredInput.Content = AppLocalization.Required;
@@ -66,6 +73,7 @@ public partial class MainWindow : Window
         UpdatePlanState();
         UpdateTodayStatus();
         SetStatus(AppLocalization.TaskHint);
+        RefreshCommitment();
     }
 
     private void Window_Loaded(object sender, RoutedEventArgs e)
@@ -76,13 +84,68 @@ public partial class MainWindow : Window
             task.PropertyChanged += Task_PropertyChanged;
             _allTasks.Add(task);
         }
-        var plan = _store.LoadTomorrowPlan(_tomorrow);
-        _tomorrowFrozen = plan.IsFrozen;
-        _tomorrowLegacyFrozen = plan.IsLegacyFrozen;
-        foreach (var task in _allTasks) task.IsPlanned = task.IsRootTask && plan.TaskIds.Contains(task.Id);
+        ReloadTomorrow();
         RefreshTasks();
         RefreshHistory();
         UpdatePlanState();
+        RefreshCommitment();
+        _commitmentTimer.Start();
+    }
+
+    private void ReloadTomorrow()
+    {
+        var plan = _store.LoadTomorrowPlan(_tomorrow);
+        _tomorrowFrozen = plan.IsFrozen;
+        _tomorrowLegacyFrozen = plan.IsLegacyFrozen;
+        _reloadingPlan = true;
+        try
+        {
+            foreach (var task in _allTasks) task.IsPlanned = task.IsRootTask && plan.TaskIds.Contains(task.Id);
+        }
+        finally { _reloadingPlan = false; }
+        TomorrowHeadingText.Text = $"{AppLocalization.Tomorrow} · {_tomorrow:yyyy-MM-dd}";
+        UpdatePlanState();
+    }
+
+    private void PairPhoneButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (System.Windows.Application.Current is not App { BridgeRuntime: { } runtime }) return;
+        if (_pairingWindow is not null)
+        {
+            _pairingWindow.Activate();
+            return;
+        }
+        _pairingWindow = new PairingWindow(runtime) { Owner = this };
+        _pairingWindow.Closed += (_, _) => { _pairingWindow = null; RefreshCommitment(); };
+        _pairingWindow.Show();
+    }
+
+    private void RefreshCommitment()
+    {
+        if (CommitmentStatusText is null) return;
+        var app = System.Windows.Application.Current as App;
+        string status;
+        try
+        {
+            var today = DateOnly.FromDateTime(DateTime.Now);
+            if (_tomorrow != today.AddDays(1))
+            {
+                _tomorrow = today.AddDays(1);
+                ReloadTomorrow();
+            }
+            status = _store.GetCommitmentDelivery(today, app?.BridgeRuntime?.ActivePairId) switch
+            {
+                CommitmentDelivery.NoManifest => AppLocalization.NoTodayCommitment,
+                CommitmentDelivery.Delivered => AppLocalization.CommitmentDelivered,
+                _ => AppLocalization.CommitmentWaiting
+            };
+        }
+        catch (Exception error) when (error is IOException or ArgumentException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            status = AppLocalization.CommitmentUnavailable;
+        }
+        CommitmentStatusText.Text = status;
+        app?.UpdateTrayStatus(status);
     }
 
     private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
@@ -271,10 +334,13 @@ public partial class MainWindow : Window
 
     private void PlanCheckBox_Changed(object sender, RoutedEventArgs e)
     {
+        if (_reloadingPlan) return;
         if (sender is not System.Windows.Controls.CheckBox { DataContext: CovenantTask task }) return;
         if (_tomorrowFrozen)
         {
-            task.IsPlanned = !task.IsPlanned;
+            _reloadingPlan = true;
+            try { task.IsPlanned = !task.IsPlanned; }
+            finally { _reloadingPlan = false; }
             SetStatus(AppLocalization.PlanFrozen);
             return;
         }

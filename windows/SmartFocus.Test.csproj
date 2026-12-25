@@ -15,6 +15,8 @@
   <ItemGroup>
     <ProjectReference Include="BridgeCore/Covenant.Bridge.Core.csproj" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
+    <PackageReference Include="QRCoder" Version="1.9.0" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" />
   </ItemGroup>
   <ItemGroup>
     <Compile Remove="BridgeCore/**/*.cs" />
