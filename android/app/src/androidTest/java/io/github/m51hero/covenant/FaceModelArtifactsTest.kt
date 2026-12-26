@@ -1,12 +1,27 @@
 package io.github.m51hero.covenant
 
+import androidx.test.platform.app.InstrumentationRegistry
 import java.io.ByteArrayInputStream
+import java.nio.ByteBuffer
 import java.security.MessageDigest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FaceModelArtifactsTest {
+    @Test
+    fun pipelineRequiresBothPinnedAssets() {
+        val assets = InstrumentationRegistry.getInstrumentation().targetContext.assets
+        val verified = FaceModelCatalog.all.all { FaceModelIntegrity.verifyPackaged(assets, it).isSuccess }
+        OnnxFacePipeline.open(assets).use { pipeline ->
+            assertEquals(verified, pipeline.isReady)
+            assertEquals(if (verified) OnnxFacePipeline.CONTRACT else null, pipeline.modelContractId)
+            val blank = FaceFrameInput.fromRgba8888(ByteBuffer.allocate(4), 1, 1, 4, 0)
+            val expected = if (verified) "face_not_found" else "face_models_not_installed"
+            assertEquals(expected, pipeline.captureEmbedding(blank).exceptionOrNull()?.message)
+        }
+    }
+
     @Test
     fun catalogPinsImmutableSourcesLicensesAndFileDigests() {
         assertEquals("opencv/opencv_zoo", FaceModelCatalog.UPSTREAM_REPOSITORY)

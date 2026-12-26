@@ -25,7 +25,7 @@ data class FaceVerification(
 /**
  * Encrypted owner-template storage and embedding comparison.
  *
- * The camera/model pipeline supplies embeddings later. Templates are bound to
+ * Templates are bound to
  * the exact model and preprocessing contract that produced them, so a backend
  * change cannot compare incompatible embeddings.
  */
@@ -39,11 +39,19 @@ class FaceIdentityStore(context: Context, private val modelContractId: String?) 
         preferences.edit().remove(TEMPLATE_KEY).apply()
     }
 
-    fun enrollOwner(embedding: FloatArray): Result<Unit> = runCatching {
+    internal fun enrollOwner(embedding: FloatArray): Result<Unit> = save(listOf(embedding))
+
+    internal fun enrollOwner(enrollment: FaceEnrollment): Result<Unit> = save(enrollment.gallery())
+
+    private fun save(embeddings: List<FloatArray>): Result<Unit> = runCatching {
+        check(!hasOwnerTemplate()) { "owner_already_enrolled" }
         val contractId = requireNotNull(modelContractId?.takeIf(String::isNotBlank)) {
             "face_model_contract_unavailable"
         }
-        val normalized = normalize(embedding)
+        val normalized = embeddings.map(::normalize)
+        if (contractId == OnnxFacePipeline.CONTRACT) {
+            require(normalized.size == FaceEnrollment.REQUIRED && normalized.all { it.size == 128 })
+        }
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, secretKey())
         val payload = ByteArrayOutputStream().use { output ->
@@ -51,7 +59,8 @@ class FaceIdentityStore(context: Context, private val modelContractId: String?) 
                 data.writeInt(FORMAT_VERSION)
                 data.writeUTF(contractId)
                 data.writeInt(normalized.size)
-                normalized.forEach(data::writeFloat)
+                data.writeInt(normalized.first().size)
+                normalized.forEach { it.forEach(data::writeFloat) }
             }
             output.toByteArray()
         }
@@ -74,10 +83,10 @@ class FaceIdentityStore(context: Context, private val modelContractId: String?) 
         }
         val candidate = runCatching { normalize(embedding) }.getOrNull()
             ?: return FaceVerification(FaceDecision.UNVERIFIABLE, reason = "candidate_embedding_invalid")
-        if (stored.embedding.size != candidate.size) {
+        if (stored.gallery.first().size != candidate.size) {
             return FaceVerification(FaceDecision.UNVERIFIABLE, reason = "embedding_dimension_mismatch")
         }
-        val score = cosine(stored.embedding, candidate)
+        val score = stored.gallery.maxOf { FaceEnrollment.cosine(it, candidate) }
         return FaceVerification(
             decision = if (score >= OWNER_THRESHOLD) FaceDecision.OWNER else FaceDecision.NOT_OWNER,
             score = score,
@@ -85,7 +94,7 @@ class FaceIdentityStore(context: Context, private val modelContractId: String?) 
         )
     }
 
-    private data class StoredTemplate(val contractId: String, val embedding: FloatArray)
+    private data class StoredTemplate(val contractId: String, val gallery: List<FloatArray>)
 
     private fun decryptTemplate(): StoredTemplate {
         val encoded = preferences.getString(TEMPLATE_KEY, null)
@@ -102,12 +111,16 @@ class FaceIdentityStore(context: Context, private val modelContractId: String?) 
         cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(TAG_BITS, iv))
         val payload = cipher.doFinal(encrypted)
         DataInputStream(ByteArrayInputStream(payload)).use { data ->
-            require(data.readInt() == FORMAT_VERSION) { "unsupported template format" }
+            val version = data.readInt()
+            require(version == 2 || version == FORMAT_VERSION) { "unsupported template format" }
             val contractId = data.readUTF()
             require(contractId.isNotBlank()) { "invalid model contract id" }
+            val count = if (version == 2) 1 else data.readInt()
+            require(count in 1..20)
             val size = data.readInt()
             require(size in 1..MAX_EMBEDDING_SIZE) { "invalid template size" }
-            return StoredTemplate(contractId, FloatArray(size) { data.readFloat() })
+            require(data.available() == count * size * Float.SIZE_BYTES)
+            return StoredTemplate(contractId, List(count) { normalize(FloatArray(size) { data.readFloat() }) })
         }
     }
 
@@ -131,13 +144,10 @@ class FaceIdentityStore(context: Context, private val modelContractId: String?) 
     private fun normalize(embedding: FloatArray): FloatArray {
         require(embedding.isNotEmpty() && embedding.size <= MAX_EMBEDDING_SIZE) { "embedding must have 1..$MAX_EMBEDDING_SIZE values" }
         require(embedding.all { it.isFinite() }) { "embedding contains a non-finite value" }
-        val norm = kotlin.math.sqrt(embedding.fold(0.0) { sum, value -> sum + value * value })
+        val norm = kotlin.math.sqrt(embedding.sumOf { it.toDouble() * it })
         require(norm > 0.0) { "embedding norm must be positive" }
         return FloatArray(embedding.size) { index -> (embedding[index] / norm).toFloat() }
     }
-
-    private fun cosine(left: FloatArray, right: FloatArray): Float =
-        left.indices.sumOf { (left[it] * right[it]).toDouble() }.toFloat().coerceIn(-1f, 1f)
 
     companion object {
         private const val PREFERENCES = "covenant_face_identity"
@@ -146,7 +156,7 @@ class FaceIdentityStore(context: Context, private val modelContractId: String?) 
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
         private const val TAG_BITS = 128
-        private const val FORMAT_VERSION = 2
+        private const val FORMAT_VERSION = 3
         private const val MAX_EMBEDDING_SIZE = 4096
         const val OWNER_THRESHOLD = 0.80f
     }

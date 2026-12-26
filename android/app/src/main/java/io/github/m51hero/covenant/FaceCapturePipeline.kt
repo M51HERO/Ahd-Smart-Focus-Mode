@@ -1,20 +1,22 @@
 package io.github.m51hero.covenant
 
 /** Model-neutral boundary between camera capture and an explicitly identified face backend. */
-interface FaceCapturePipeline {
+internal interface FaceCapturePipeline : AutoCloseable {
     /** True only when capture and inference are implemented and safe to expose to the user. */
     val isReady: Boolean get() = false
 
     /** Exact preprocessing/model contract used to produce embeddings; null means unavailable. */
     val modelContractId: String? get() = null
 
-    fun captureEmbedding(): Result<FloatArray>
+    fun captureEmbedding(frame: FaceFrameInput): Result<FloatArray>
+
+    override fun close() = Unit
 }
 
-/** Used until signed model assets and a calibrated CameraX analyzer are shipped. */
-class UnavailableFaceCapturePipeline : FaceCapturePipeline {
+/** Preview-only fallback for a build without both verified models. */
+internal class UnavailableFaceCapturePipeline : FaceCapturePipeline {
     override val isReady: Boolean = false
 
-    override fun captureEmbedding(): Result<FloatArray> =
+    override fun captureEmbedding(frame: FaceFrameInput): Result<FloatArray> =
         Result.failure(IllegalStateException("face_models_not_installed"))
 }

@@ -30,6 +30,15 @@ android {
         compose = true
     }
 
+    // Only an explicitly opted-in local debug build can package the reviewed model files.
+    if (providers.gradleProperty("approvedFaceModels").orNull == "true") {
+        val expected = setOf("face/face_detection_yunet_2023mar.onnx", "face/face_recognition_sface_2021dec.onnx")
+        val directory = file("approved-models")
+        val files = directory.walkTopDown().filter { it.isFile }.map { it.relativeTo(directory).invariantSeparatorsPath }
+        require(files.toSet() == expected) { "Expected only the two approved face models in $directory" }
+        sourceSets.getByName("debug").assets.srcDir("approved-models")
+    }
+
 }
 
 kotlin { jvmToolchain(17) }

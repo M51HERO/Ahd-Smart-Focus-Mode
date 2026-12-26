@@ -77,6 +77,7 @@ class FaceFrameInputTest {
         val pipeline: FaceCapturePipeline = UnavailableFaceCapturePipeline()
         assertFalse(pipeline.isReady)
         assertNull(pipeline.modelContractId)
-        assertEquals("face_models_not_installed", pipeline.captureEmbedding().exceptionOrNull()?.message)
+        val frame = FaceFrameInput.fromRgba8888(ByteBuffer.allocate(4), 1, 1, 4, 0)
+        assertEquals("face_models_not_installed", pipeline.captureEmbedding(frame).exceptionOrNull()?.message)
     }
 }

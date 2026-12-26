@@ -64,12 +64,32 @@ class FaceIdentityStoreTest {
     }
 
     @Test
+    fun enrolledGalleryUsesBestMatchAndCannotBeReplaced() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val realStore = FaceIdentityStore(context, OnnxFacePipeline.CONTRACT)
+        val first = FloatArray(128).apply { this[0] = 1f }
+        val last = first.copyOf().apply { this[1] = 0.6f }
+        val candidate = first.copyOf().apply { this[1] = 1f }
+        val enrollment = FaceEnrollment()
+        assertTrue(realStore.enrollOwner(first).isFailure)
+        repeat(11) { assertTrue(enrollment.add(first)) }
+        assertTrue(enrollment.add(last))
+        assertTrue(realStore.enrollOwner(enrollment).isSuccess)
+        assertTrue(realStore.enrollOwner(enrollment).isFailure)
+        enrollment.clear()
+        val reopened = FaceIdentityStore(context, OnnxFacePipeline.CONTRACT)
+        assertEquals(FaceDecision.OWNER, reopened.verifyOwner(candidate).decision)
+        assertEquals(FaceDecision.NOT_OWNER, reopened.verifyOwner(FloatArray(128).apply { this[2] = 1f }).decision)
+        assertEquals(FaceDecision.UNVERIFIABLE, store.verifyOwner(candidate).decision)
+    }
+
+    @Test
     fun faceUiKeepsEnrollmentAndVerificationDisabledUntilPipelineIsReady() {
         ActivityScenario.launch(MainActivity::class.java).use {
             compose.onNodeWithText("هوية المالك").performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("تسجيل المالك").assertIsNotEnabled()
             compose.onNodeWithText("فحص الهوية").assertIsNotEnabled()
-            compose.onNodeWithText("التقاط الوجه غير متاح حتى اعتماد مصدر الأوزان وتنفيذ الاستدلال ومعايرته ميدانيًا. لن يُقفل الجهاز تلقائيًا.")
+            compose.onNodeWithText("شغّل الكاميرا المرئية لفحص توفر النموذجين. لن يُقفل الجهاز تلقائيًا.")
                 .performScrollTo()
                 .assertIsDisplayed()
         }

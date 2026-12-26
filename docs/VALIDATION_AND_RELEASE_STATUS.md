@@ -1,10 +1,25 @@
 # سجل التحقق وحالة حزم الاختبار والإصدار
 
-**آخر تحديث:** 2026-12-25. **الحالة:** حزم اختبار فقط؛ الإصدار النهائي محجوب.
+**آخر تحديث:** 2026-12-27. **الحالة:** حزم اختبار فقط؛ الإصدار النهائي محجوب.
 
 ## مصدر الأدلة
 
 ### مرشح الاختبار الحالي
+
+نجحت الوظائف الست في [CI #87](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51823437731) بتاريخ 2026-12-25 على الالتزام `61ea6e7e67c02cd1d85c83ec1639ff5144cffaf4`. نجحت اختبارات Python وAndroid JVM وفحوص BridgeCore وتشغيل WPF. أكدت سجلات [API 29](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51823437731/job/160215472347) و[API 36](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51823437731/job/160215471946) نجاح الاختبارات المطلوبة الـ25 في كل محاكي، ومنها تأجيل تغيير المنطقة عند وجود التزام سابق لتاريخ الوجهة.
+
+| حزمة اختبار CI #87 | SHA-256 لأرشيف GitHub |
+|---|---|
+| [Android APK](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51823437731/artifacts/17864110226) | `8e07f3d950cb4642dee5dae62f9fa5c0be8f8d24578a35c4847a0ba9378f7379` |
+| [Windows ZIP](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51823437731/artifacts/17863103816) | `f500fe4f0c6ca8a495570a13395d8d1f0d82d2355702bb57cf85ba5cef8d503e` |
+
+تنتهي صلاحية الحزمتين في 2027-03-25. تحقّق من بصمة كل أرشيف قبل فكّه، ثم افحص الملف الداخلي باستخدام `SHA256SUMS` وطابق الالتزام في `BUILD-METADATA.txt`. تنتهي صلاحية تقارير [Android API 29](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51823437731/artifacts/17863362636) و[Android API 36](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51823437731/artifacts/17864070723) و[Android JVM](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51823437731/artifacts/17863416660) و[Windows WPF](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51823437731/artifacts/17863218142) و[Python](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51823437731/artifacts/17862983978) في 2027-01-24.
+
+يتضمن #87 الاقتران ومزامنة الخطة وإقرار الهاتف. لا يضم هذا البناء أوزان الوجه ولا يفعّل القفل التلقائي. يظل [قبول الأجهزة](FIELD_ACCEPTANCE.md) بحالة `NOT RUN`.
+
+### سجل التشغيل السابق
+
+اجتاز [CI #86](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51821942089) الوظائف الست ونشر الحزمتين للالتزام `fe4438a833a2d7c51763a49eaa36eef739217109`. يسبق هذا التشغيل اختبار تعارض خطة تاريخ الوجهة.
 
 نجحت الوظائف الست في [CI #85](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51819960703) على الالتزام `18f03842c0b489dc7e3706a0e7b3227b3cd53b4b`. شمل ذلك بناء Android واختبارات JVM، وفحصَي التشغيل على API 29 و36، وفحوص Windows BridgeCore وتشغيل WPF، ومرجع Python، ونشر الحزمتين. تبقى الحزمتان متاحتين حتى 2027-03-25. البصمات أدناه تخص أرشيفات GitHub. يحتوي كل أرشيف على `SHA256SUMS` و`BUILD-METADATA.txt` لفحص الملف الداخلي ومطابقة الالتزام.
 
@@ -14,10 +29,6 @@
 | [Windows ZIP](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51819960703/artifacts/17862775812) | `f858f38f2f88d85e8eec1ce1bb7e5ed6774850e42d938d23582a866d402b0bcf` |
 
 أدلة التشغيل [Android API 29](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51819960703/artifacts/17861977324) و[Android API 36](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51819960703/artifacts/17862191401) و[Android JVM](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51819960703/artifacts/17861079640) و[Windows WPF](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51819960703/artifacts/17862012655) و[Python](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51819960703/artifacts/17861237872).
-
-يشمل هذا المرشح تنفيذ الاقتران ومزامنة خطة اليوم وإقرار الهاتف. ما زال الاتصال بين الهاتف والحاسوب على الشبكة الخاصة يحتاج إلى اختبار ميداني موثّق. تبقى كاميرا التعرّف والقفل التلقائي معطّلين، ونتائج [قبول الأجهزة](FIELD_ACCEPTANCE.md) بحالة `NOT RUN`.
-
-### سجل التشغيل السابق
 
 نجح بناء التطبيقين واختبارا Android JVM وWindows WPF ومرجع Python في [CI #84](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51817674147) للالتزام `e9cc79df2edbbbd01a20480925d562dfc78a8998`. فشل اختبار جدولة المنطقة الزمنية على محاكيَي Android لأن دالة إعداد قيم SQLite لم تقبل عدّاد الإقلاع من نوع `Int`. تخطّى GitHub نشر حزم التحقق لذلك التشغيل. أُضيف دعم النوع وأُبقي الاختبار ضمن بوابة التحقق. راجع [دليل API 29](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51817674147/artifacts/17860914637) و[دليل API 36](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51817674147/artifacts/17861760623).
 
@@ -46,17 +57,17 @@
 
 فشل CI #63، التشغيل 51247702005، على commit dae993436295d18ebd18515c77b153b69d5d97bd. نُزّلت تقارير XML الدقيقة من إعادة المحاولة الثانية، وتم التحقق من SHA-256 للأرشيفين: API 29، artifact 17629344881، البصمة `971439977B10C930758B90EC64879121C66491B4E6C69B5751DF727027183E27`؛ وAPI 36، artifact 17629761643، البصمة `943E0A87C783D84656488DA291A858DBEBBB0C296621237B095131643E4F3BF9`. يسجل كل تقرير 21 اختبارًا، وفشلًا واحدًا، و0 أخطاء و0 اختبارات متخطاة. الاختبار الفاشل في التقريرين هو `faceUiKeepsEnrollmentAndVerificationDisabledUntilPipelineIsReady`، وانتهى `test-result-exit-code=1`. فشلت أيضًا خطوات إطلاق المحاكي في الوظيفتين وتُخطيت خطوات `Verify instrumented tests actually ran`؛ لكن لا يصح اعتبار فشل الإطلاق وحده سبب فشل التشغيل أو تجاهل إخفاق الاختبار المثبت في XML. تخطت بوابة نشر الحزم عملها. [تشغيل CI #63](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51247702005).
 
-فشل CI #64 على commit نفسه بعد نجاح خطوات اختبارات Python (12) وبناء Android واختبارات JVM ونشر تطبيق Windows على المشغّل واختبار تشغيله. فشلت خطوات رفع الأدلة في الوظائف الثلاث برسالة `Artifact storage quota has been hit`، فتخطى workflow تجهيز ملفات Android وWindows ورفعها، ولم تُشغّل مصفوفة Android runtime بسبب فشل وظيفة Android التي كانت تعتمد عليها. تم تخطي نشر حزم الاختبار، ولا توجد نتائج instrumentation لهذا التشغيل. يلزم تحرير سعة تخزين GitHub Actions لإعادة تشغيل مسار نشر الحزم. [تشغيل CI #64](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51409476351).
+فشل CI #64 على commit نفسه بعد نجاح خطوات اختبارات Python (12) وبناء Android واختبارات JVM ونشر تطبيق Windows على المشغّل واختبار تشغيله. فشلت خطوات رفع الأدلة في الوظائف الثلاث برسالة `Artifact storage quota has been hit`، فتخطى workflow تجهيز ملفات Android وWindows ورفعها، ولم تُشغّل مصفوفة Android runtime بسبب فشل وظيفة Android التي كانت تعتمد عليها. تم تخطي نشر حزم الاختبار، ولا توجد نتائج instrumentation لهذا التشغيل. نجح نشر الحزم لاحقًا في تشغيلات أخرى. [تشغيل CI #64](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51409476351).
 
-**للتحقق دون رفع ملفات:** بعد إتاحة تعديل workflow المحلي على GitHub، شغّل `workflow_dispatch` مع `validation_only: true` لتشغيل البناء والاختبارات، بما فيها instrumentation على API 29 و36 والتحقق من نتائجها، دون رفع artifacts أو نشر حزم اختبار. لم يُستخدم هذا الخيار في CI #64.
+**للتحقق دون رفع ملفات:** شغّل `workflow_dispatch` مع `validation_only: true` لتشغيل البناء والاختبارات، بما فيها instrumentation على API 29 و36 والتحقق من نتائجها، دون رفع artifacts أو نشر حزم اختبار. لم يُستخدم هذا الخيار في CI #64.
 
-**لنشر حزم الاختبار:** حرّر سعة تخزين GitHub Actions ثم ابدأ تشغيل نشر كاملًا جديدًا مع `validation_only: false`. يحتفظ التعديل المحلي بملفَي التجهيز `Covenant-android` و`Covenant-windows` ليوم واحد، وتحتاج وظيفة النشر إلى تنزيلهما من التشغيل نفسه. بعد انقضائهما، لا تكفي إعادة تشغيل الوظائف الفاشلة فقط؛ يلزم تشغيل نشر كامل جديد لإعادة بناء الملفين ورفعهما.
+**لنشر حزم الاختبار:** ابدأ تشغيل نشر كاملًا مع `validation_only: false`. يحتفظ مسار البناء بملفَي التجهيز `Covenant-android` و`Covenant-windows` ليوم واحد، وتحتاج وظيفة النشر إلى تنزيلهما من التشغيل نفسه. بعد انقضائهما، لا تكفي إعادة تشغيل الوظائف الفاشلة فقط؛ يلزم تشغيل نشر كامل جديد لإعادة بناء الملفين ورفعهما.
 
-اجتاز CI #60 بتاريخ 2026-12-22 على commit a3281056a8522a92d3c32489a370a08d0b3eef26 جميع وظائف workflow. شمل ذلك اختبارات Python، وبناء واختبارات Android JVM، وبناء ونشر وتشغيل Windows، وتشغيل Android على API 29 و36. أثبتت سجلات المحاكي تشغيل الاختبارات العشرين الحالية في كل مستوى API بلا تخطٍ أو فشل. بعد نجاح الوظائف المطلوبة، تحققت وظيفة نشر الحزم من تنزيل ملفات هذا التشغيل، وعدم فراغها، ومطابقة نسخها staged byte-for-byte، ثم نشرت حزمتَي الاختبار. [تشغيل CI #60](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51078922249).
+اجتاز CI #60 بتاريخ 2026-12-22 على commit a3281056a8522a92d3c32489a370a08d0b3eef26 جميع وظائف workflow. شمل ذلك اختبارات Python، وبناء واختبارات Android JVM، وبناء ونشر وتشغيل Windows، وتشغيل Android على API 29 و36. أثبتت سجلات المحاكي تشغيل الاختبارات العشرين المطلوبة آنذاك في كل مستوى API بلا تخطٍ أو فشل. بعد نجاح الوظائف المطلوبة، تحققت وظيفة نشر الحزم من تنزيل ملفات هذا التشغيل، وعدم فراغها، ومطابقة نسخها staged byte-for-byte، ثم نشرت حزمتَي الاختبار. [تشغيل CI #60](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51078922249).
 
 اجتاز CI #61 أيضًا كل الوظائف على commit 9e1d63cd8f98de1330e3fd608ea583cff7d62b48 بعد تحديث ملفات الحالة، بما فيها اختبارا API 29 و36 وبوابة نشر الحزم. [تشغيل CI #61](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51084825313).
 
-اجتاز CI #62 كل الوظائف على commit c709ca95fc069c80a4a57c93402eb6dc2a2034e8: 20/20 اختبار Android على API 29 و36 كلٌّ على حدة بلا تخطٍّ أو فشل، ونجاح بناء Android واختبارات JVM وWindows/runtime وPython، ثم نشر أحدث حزمتَي اختبار. [تشغيل CI #62](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51090214437). تسبق هذه الأدلة تعديل عقد القالب `modelContractId`، ولا توجد حزمة منشورة حالية تتضمن ذلك التعديل؛ وتقارير #63 تثبت وجود 21 اختبارًا لكنها تسجل فشلًا، فلا تثبت نجاح التعديل. لم يحدث قبول ميداني.
+اجتاز CI #62 كل الوظائف على commit c709ca95fc069c80a4a57c93402eb6dc2a2034e8: 20/20 اختبار Android على API 29 و36 كلٌّ على حدة بلا تخطٍّ أو فشل، ونجاح بناء Android واختبارات JVM وWindows/runtime وPython، ثم نشر حزمتَي الاختبار. [تشغيل CI #62](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/51090214437). تسبق هذه الأدلة تعديل عقد القالب `modelContractId`. تتضمن حزمة #87 هذا التعديل. تقارير #63 تثبت وجود 21 اختبارًا لكنها تسجل فشلًا، فلا تثبت نجاح التعديل. لم يحدث قبول ميداني.
 
 | حزمة أو دليل CI #62 | Artifact ID | SHA-256 للأرشيف |
 |---|---:|---|
@@ -70,9 +81,9 @@
 
 تتحقق بوابة Android في CI #62 من 20 اختبار instrumentation: GuardianRuntimeTest (9)، وPairingCredentialStoreTest (5)، وFaceIdentityStoreTest (3)، وFaceModelArtifactsTest (3). أظهرت سجلات API 29 و36 20/20 و0 skipped و0 failed لكل مستوى. تقارير #63 الموثقة أعلاه تسجل 21 اختبارًا في كلا المستويين، مع فشل testcase `faceUiKeepsEnrollmentAndVerificationDisabledUntilPipelineIsReady` في كليهما. ملفات .ci-api29.zip و.ci-api36.zip المحلية ليست أدلة #63: بصمتاهما هما `D28237FAD0638BDA3ADB72B364CC5DCACBC19200E3479F1CC8F2D8F0403EB49D` و`023013FBDF334BFDD509669DF38BB203FFE2C75373AD86338345DB23919BCFD4` على الترتيب؛ وتحتوي تقاريرهما على 8 اختبارات/0 فشل لـAPI 29 و8 اختبارات/فشل واحد لـAPI 36.
 
-في CI #62 نُشرت أحدث حزم الاختبار المسجلة هنا باسمَي Covenant-android-test وCovenant-windows-test بعد نجاح جميع الوظائف السابقة. تحتوي الحزم على SHA256SUMS لبصمة التطبيق وBUILD-METADATA.txt لرقم التشغيل والـcommit المصدر. تنتهي صلاحية الحزم والأدلة في 2027-03-22. هذه حزم اختبار من فرع التطوير؛ workflow لا ينشئ GitHub Release ولا حزمًا نهائية.
+في CI #62 نُشرت حزم الاختبار باسمَي Covenant-android-test وCovenant-windows-test بعد نجاح جميع الوظائف السابقة. تحتوي الحزم على SHA256SUMS لبصمة التطبيق وBUILD-METADATA.txt لرقم التشغيل والـcommit المصدر. تنتهي صلاحية الحزم والأدلة في 2027-03-22. هذه حزم اختبار من فرع التطوير؛ workflow لا ينشئ GitHub Release ولا حزمًا نهائية.
 
-## التحقق المحلي
+## سجل التحقق المحلي السابق
 
 - python -m unittest discover -s protocol/tests -v: نجح 12/12.
 - python -m unittest discover -s .github/scripts -p test_*.py -v: نجح 4/4، بما فيها حالات التقرير الكامل والناقص والفاشل والمتخطى.
@@ -84,8 +95,8 @@
 
 لم يُسجل اختبار ميداني كامل M0 على الهاتف والحاسوب. قالب الخطوات والنتائج في [M0_DEVICE_TEST.md](M0_DEVICE_TEST.md). توجد ملاحظة محلية غير متتبعة مؤرخة 2026-12-18 تسجل اختبارًا جزئيًا لحزمة Windows قديمة وفحصًا محليًا للمستمع؛ لم يُختبر هاتف أو اتصال LAN من الهاتف، ولم يُشغّل APK على Android. لا تمثل تلك الملاحظة قبولًا للحزمة الحالية. وتذكر أن قاعدة جدار ناري مؤقتة لـTCP/55381 ربما بقيت على جهاز Windows بعد فشل حذفها دون صلاحية إدارية؛ لم يُتحقق من حالتها الحالية ضمن هذا العمل.
 
-قبول الوجه النهائي NOT RUN: التقاط الوجه والاستدلال من كاميرا Android والقفل التلقائي غير مكتملين، ولا يمكن تنفيذ معيار الوجه على APK الحالي. عند اكتمال التطبيق، تظل الأهداف الميدانية: 100 مقارنة مالك؛ 50 جلسة عبر خمسة ظروف، مع اكتشاف OWNER خلال خمس ثوانٍ في 95% على الأقل؛ و40 محاولة لشخصين آخرين بموافقتهما مع صفر أقفال خاطئة. الخطوات والأرقام في [M0_DEVICE_TEST.md](M0_DEVICE_TEST.md) و[PROJECT_MAP.md](../PROJECT_MAP.md).
+يبقى قبول الوجه `NOT RUN`. لا يتضمن APK المنشور في #87 الاستدلال من كاميرا Android أو القفل التلقائي. عند اكتمال التطبيق، تظل الأهداف الميدانية: 100 مقارنة مالك؛ 50 جلسة عبر خمسة ظروف، مع اكتشاف OWNER خلال خمس ثوانٍ في 95% على الأقل؛ و40 محاولة لشخصين آخرين بموافقتهما مع صفر أقفال خاطئة. الخطوات والأرقام في [M0_DEVICE_TEST.md](M0_DEVICE_TEST.md) و[PROJECT_MAP.md](../PROJECT_MAP.md).
 
-توجيه المستخدم بتاريخ 2026-12-22: لا تُستخدم أوزان YuNet/SFace إلا بعد اعتماد الترخيص ومصدر بيانات التدريب. لا تُضمّن الأوزان أو يُفعّل الاستدلال والقفل التلقائي قبل حسم ذلك.
+اختير YuNet للكشف وSFace للتعرّف. يبقى استخدام الأوزان مشروطًا باعتماد الترخيص ومصدر بيانات التدريب وفق توجيه 2026-12-22. راجع [حالة M2](ANDROID_FACE_M2_STATUS.md).
 
-يتضمن مرشح #85 ربط BridgeCore بتطبيق WPF، واقتران QR عبر HTTPS مع تثبيت بصمة الشهادة، وحفظ بيان اليوم والإقرار على Android. تحقّق CI من بناء التطبيقين واختباراتهما كلٌّ على حدة. يلزم التحقق الميداني من الاتصال على الشبكة الخاصة، واستمرار المزامنة بعد إعادة التشغيل وإعادة الاقتران، وسلوك الإعفاء عند تغيّر المنطقة قرب منتصف الليل. كما يلزم ربط الإعفاء بالحراسة التلقائية عند تفعيلها. يبقى الإصدار النهائي محجوبًا حتى استكمال الميزات المتبقية وتسجيل قبول ناجح على الأجهزة المطلوبة وتجهيز توقيعات وحزم الإصدار.
+يتضمن مرشح #87 ربط BridgeCore بتطبيق WPF، واقتران QR عبر HTTPS مع تثبيت بصمة الشهادة، وحفظ بيان اليوم والإقرار على Android. تحقّق CI من بناء التطبيقين واختباراتهما كلٌّ على حدة. يلزم التحقق الميداني من الاتصال على الشبكة الخاصة، واستمرار المزامنة بعد إعادة التشغيل وإعادة الاقتران، وسلوك الإعفاء عند تغيّر المنطقة قرب منتصف الليل. كما يلزم ربط الإعفاء بالحراسة التلقائية عند تفعيلها. يبقى الإصدار النهائي محجوبًا حتى استكمال الميزات المتبقية وتسجيل قبول ناجح على الأجهزة المطلوبة وتجهيز توقيعات وحزم الإصدار.

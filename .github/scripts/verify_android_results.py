@@ -26,9 +26,11 @@ REQUIRED_TESTS_BY_CLASS = {
         "encryptedOwnerTemplateProducesOwnerAndNotOwnerDecisions",
         "missingOrInvalidEmbeddingIsUnverifiable",
         "templatesFromDifferentModelContractsAreUnverifiable",
+        "enrolledGalleryUsesBestMatchAndCannotBeReplaced",
         "faceUiKeepsEnrollmentAndVerificationDisabledUntilPipelineIsReady",
     },
     "io.github.m51hero.covenant.FaceModelArtifactsTest": {
+        "pipelineRequiresBothPinnedAssets",
         "catalogPinsImmutableSourcesLicensesAndFileDigests",
         "streamingIntegrityCheckAcceptsExactBytes",
         "streamingIntegrityCheckRejectsModifiedAndTruncatedBytes",

@@ -3,6 +3,7 @@ package io.github.m51hero.covenant
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
@@ -15,20 +16,18 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 
-/**
- * A user-started, visible CameraX preview for the M2 guardian surface.
- * Face detection and automatic locking are deliberately not part of this preview yet.
- */
+/** The manual preview consumes frames only on explicit requests. */
 @Composable
-fun CameraPreview(
+internal fun CameraPreview(
     modifier: Modifier = Modifier,
     onError: (String) -> Unit,
+    onCaptureChanged: (ManualFaceCapture?) -> Unit,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val previewView = remember {
         PreviewView(context).apply {
-            scaleType = PreviewView.ScaleType.FILL_CENTER
+            scaleType = PreviewView.ScaleType.FIT_CENTER
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
             contentDescription = "Covenant camera preview"
         }
@@ -36,6 +35,12 @@ fun CameraPreview(
 
     DisposableEffect(lifecycleOwner, previewView) {
         var disposed = false
+        val capture = ManualFaceCapture()
+        val preview = Preview.Builder().build().also { it.surfaceProvider = previewView.surfaceProvider }
+        val analysis = ImageAnalysis.Builder()
+            .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
+            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+            .build()
         val providerFuture = if (lifecycleOwner == null) {
             null
         } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
@@ -48,11 +53,21 @@ fun CameraPreview(
                     if (disposed) return@addListener
                     try {
                         val provider = future.get()
-                        provider.unbindAll()
-                        val preview = Preview.Builder().build().also {
-                            it.surfaceProvider = previewView.surfaceProvider
+                        capture.initialize(context.assets) { ready ->
+                            if (!disposed) {
+                                try {
+                                    if (ready) {
+                                        analysis.setAnalyzer(capture.worker, capture::analyze)
+                                        provider.bindToLifecycle(owner, CameraSelector.DEFAULT_FRONT_CAMERA, preview, analysis)
+                                        onCaptureChanged(capture)
+                                    } else {
+                                        provider.bindToLifecycle(owner, CameraSelector.DEFAULT_FRONT_CAMERA, preview)
+                                    }
+                                } catch (_: Exception) {
+                                    onError("camera_analysis_unavailable")
+                                }
+                            }
                         }
-                        provider.bindToLifecycle(owner, CameraSelector.DEFAULT_FRONT_CAMERA, preview)
                     } catch (error: Exception) {
                         onError(error.javaClass.simpleName.ifBlank { "camera_unavailable" })
                     }
@@ -64,9 +79,12 @@ fun CameraPreview(
         }
         onDispose {
             disposed = true
+            onCaptureChanged(null)
+            analysis.clearAnalyzer()
             if (providerFuture?.isDone == true) {
-                runCatching { providerFuture.get().unbindAll() }
+                runCatching { providerFuture.get().unbind(preview, analysis) }
             }
+            capture.close()
         }
     }
 

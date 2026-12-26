@@ -44,8 +44,11 @@ import java.util.concurrent.TimeUnit
 class MainActivity : ComponentActivity() {
     private val prefs by lazy { getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE) }
     private val admin by lazy { ComponentName(this, CovenantDeviceAdminReceiver::class.java) }
-    private val facePipeline: FaceCapturePipeline = UnavailableFaceCapturePipeline()
-    private val faceStore by lazy { FaceIdentityStore(this, facePipeline.modelContractId) }
+    private val faceStore by lazy { FaceIdentityStore(this, OnnxFacePipeline.CONTRACT) }
+    private val enrollment = FaceEnrollment()
+    private var capture by mutableStateOf<ManualFaceCapture?>(null)
+    private var capturing by mutableStateOf(false)
+    private var enrolled by mutableStateOf(false)
     private val phoneBridge by lazy { PhoneBridgeRuntime.get(this) }
     private var state by mutableStateOf(GuardianState(false, false, false, false, "لم تصل نبضة بعد", emptyList()))
     private var cameraPreviewActive by mutableStateOf(false)
@@ -53,14 +56,19 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        faceStatus = if (faceStore.hasOwnerTemplate()) {
-            "قالب المالك مشفّر ومحفوظ؛ نموذج الوجه غير مثبت للتحقق بالكاميرا"
-        } else {
-            "لم تُسجّل هوية المالك؛ نموذج الوجه غير مثبت"
-        }
+        enrolled = faceStore.hasOwnerTemplate()
+        faceStatus = initialFaceStatus()
         refresh()
         scheduleMonitor()
-        setContent { CovenantTheme { CovenantScreen(state, faceStatus, facePipeline.isReady, ::enableAdmin, ::lockNow, ::startGuardian, ::stopGuardian, ::startCameraPreview, ::stopCameraPreview, ::onCameraError, ::verifyOwnerFace, ::enrollOwnerFace, ::refresh, phoneBridge) } }
+        setContent {
+            CovenantTheme {
+                CovenantScreen(
+                    state, faceStatus, capture != null, capturing, enrolled, ::onCaptureChanged,
+                    ::enableAdmin, ::lockNow, ::startGuardian, ::stopGuardian, ::startCameraPreview,
+                    ::stopCameraPreview, ::onCameraError, ::verifyOwnerFace, ::enrollOwnerFace, ::refresh, phoneBridge,
+                )
+            }
+        }
     }
 
     override fun onResume() {
@@ -116,47 +124,97 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun stopCameraPreview() {
+        onCaptureChanged(null)
         cameraPreviewActive = false
         record("camera_preview_stopped")
         refresh()
     }
 
     private fun onCameraError(error: String) {
+        onCaptureChanged(null)
         cameraPreviewActive = false
         record("camera_preview_failed:$error")
         refresh()
     }
 
-    private fun verifyOwnerFace() {
-        val verification = facePipeline.captureEmbedding().fold(
-            onSuccess = faceStore::verifyOwner,
-            onFailure = { FaceVerification(FaceDecision.UNVERIFIABLE, reason = it.message ?: "face_capture_failed") },
-        )
-        faceStatus = faceStatusText(verification)
-        record("face_verification:${verification.decision}:${verification.reason}")
-        refresh()
+    override fun onPause() {
+        if (cameraPreviewActive) stopCameraPreview()
+        super.onPause()
     }
 
-    private fun enrollOwnerFace() {
-        val result = facePipeline.captureEmbedding().fold(
-            onSuccess = faceStore::enrollOwner,
-            onFailure = { Result.failure(it) },
-        )
-        if (result.isSuccess) {
-            faceStatus = "تم حفظ قالب المالك مشفّرًا"
-            record("face_owner_enrolled")
-        } else {
-            val reason = result.exceptionOrNull()?.message ?: "face_capture_failed"
-            faceStatus = "تعذّر تسجيل المالك: $reason"
-            record("face_enrollment_unavailable:$reason")
+    private fun initialFaceStatus() = if (enrolled) "قالب المالك محفوظ ومشفّر" else "لم تُسجّل هوية المالك بعد"
+
+    private fun onCaptureChanged(session: ManualFaceCapture?) {
+        capture?.cancel()
+        capture = session
+        capturing = false
+        enrollment.clear()
+        faceStatus = if (session != null && !enrolled) enrollmentPrompt() else initialFaceStatus()
+    }
+
+    private fun enrollmentPrompt(): String {
+        val instruction = when (enrollment.count) {
+            in 0..2 -> "انظر مباشرة إلى الكاميرا في إضاءة عادية"
+            in 3..5 -> "أمِل رأسك قليلًا يمينًا ثم يسارًا"
+            in 6..8 -> "جرّب إضاءة أخفت مع إبقاء الوجه واضحًا"
+            else -> "ارتدِ نظارتك إن وجدت وغيّر زاوية وجهك قليلًا"
         }
-        refresh()
+        return "تم قبول ${enrollment.count} من ${FaceEnrollment.REQUIRED} عينة. $instruction واضغط تسجيل المالك لكل عينة."
+    }
+
+    private fun requestFace(onSuccess: (FloatArray) -> Unit) {
+        val session = capture ?: return
+        if (capturing || !cameraPreviewActive) return
+        capturing = true
+        faceStatus = "جارٍ فحص اللقطة…"
+        session.request { result ->
+            capturing = false
+            result.fold(onSuccess) { failure ->
+                val hint = when (failure.message) {
+                    "face_not_found", "face_out_of_frame" -> "أظهر وجهك كاملًا داخل الإطار"
+                    "face_too_small" -> "اقترب من الكاميرا"
+                    "multiple_faces" -> "يجب أن يظهر وجه واحد فقط"
+                    "face_blurry" -> "ثبّت الهاتف وحاول مجددًا"
+                    "face_lighting_invalid" -> "اضبط الإضاءة"
+                    "face_pose_invalid", "face_landmarks_invalid" -> "وجّه وجهك نحو الكاميرا"
+                    "face_capture_timeout" -> "انتهت مهلة التقاط الصورة"
+                    else -> "تعذّر تحليل اللقطة"
+                }
+                faceStatus = "غير قابلة للتحقق. $hint." + if (!enrolled) " " + enrollmentPrompt() else ""
+                record("face_capture:UNVERIFIABLE")
+            }
+            refresh()
+        }
+    }
+
+    private fun verifyOwnerFace() = requestFace { embedding ->
+        val verification = faceStore.verifyOwner(embedding)
+        faceStatus = faceStatusText(verification)
+        record("face_verification:${verification.decision}:${verification.reason}")
+    }
+
+    private fun enrollOwnerFace() = requestFace { embedding ->
+        if (!enrollment.add(embedding)) {
+            faceStatus = "العينة لا تطابق العينات السابقة. " + enrollmentPrompt()
+            record("face_sample_rejected")
+        } else if (enrollment.count < FaceEnrollment.REQUIRED) {
+            faceStatus = enrollmentPrompt()
+        } else {
+            enrolled = faceStore.enrollOwner(enrollment).isSuccess
+            enrollment.clear()
+            faceStatus = if (enrolled) initialFaceStatus() else "تعذّر حفظ القالب. أعد التسجيل."
+            record(if (enrolled) "face_owner_enrolled" else "face_enrollment_unavailable")
+        }
     }
 
     private fun faceStatusText(verification: FaceVerification): String = when (verification.decision) {
         FaceDecision.OWNER -> "النتيجة: المالك (درجة ${"%.3f".format(verification.score ?: 0f)})"
         FaceDecision.NOT_OWNER -> "النتيجة: ليس المالك (درجة ${"%.3f".format(verification.score ?: 0f)})"
-        FaceDecision.UNVERIFIABLE -> "النتيجة: غير قابلة للتحقق (${verification.reason})"
+        FaceDecision.UNVERIFIABLE -> when (verification.reason) {
+            "model_contract_mismatch", "owner_template_missing_or_unreadable", "embedding_dimension_mismatch" ->
+                "تعذّر استخدام القالب المحفوظ. يلزم إعادة التسجيل، وهي غير متاحة في هذه النسخة."
+            else -> "النتيجة غير قابلة للتحقق. حاول مجددًا."
+        }
     }
 
     override fun onRequestPermissionsResult(code: Int, permissions: Array<String>, results: IntArray) {
@@ -248,6 +306,9 @@ private fun CovenantScreen(
     state: GuardianState,
     faceStatus: String,
     facePipelineReady: Boolean,
+    capturing: Boolean,
+    enrolled: Boolean,
+    onCaptureChanged: (ManualFaceCapture?) -> Unit,
     enableAdmin: () -> Unit,
     lockNow: () -> Unit,
     start: () -> Unit,
@@ -296,20 +357,21 @@ private fun CovenantScreen(
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("هوية المالك", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     Text(faceStatus)
-                    Text("التقاط الوجه غير متاح حتى اعتماد مصدر الأوزان وتنفيذ الاستدلال ومعايرته ميدانيًا. لن يُقفل الجهاز تلقائيًا.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        when {
+                            !state.cameraPreviewActive -> "شغّل الكاميرا المرئية لفحص توفر النموذجين. لن يُقفل الجهاز تلقائيًا."
+                            !facePipelineReady -> "المعاينة فقط. يلزم تحميل نسختين موثّقتين من YuNet وSFace لتفعيل الالتقاط."
+                            else -> "التحليل محلي عند الضغط فقط. لا تُحفظ الصور ولن يُقفل الجهاز تلقائيًا."
+                        }, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(enrollOwnerFace, Modifier.weight(1f), enabled = facePipelineReady) { Text("تسجيل المالك") }
-                        OutlinedButton(verifyOwnerFace, Modifier.weight(1f), enabled = facePipelineReady) { Text("فحص الهوية") }
+                        Button(enrollOwnerFace, Modifier.weight(1f), enabled = facePipelineReady && !capturing && !enrolled) { Text("تسجيل المالك") }
+                        OutlinedButton(verifyOwnerFace, Modifier.weight(1f), enabled = facePipelineReady && !capturing && enrolled) { Text("فحص الهوية") }
                     }
-                }
-            }
-        }
-        if (state.cameraPreviewActive) {
-            item {
-                Card(Modifier.fillMaxWidth()) {
-                    CameraPreview(
+                    if (state.cameraPreviewActive) CameraPreview(
                         modifier = Modifier.fillMaxWidth().height(220.dp),
                         onError = cameraError,
+                        onCaptureChanged = onCaptureChanged,
                     )
                 }
             }

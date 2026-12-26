@@ -15,4 +15,6 @@ local.properties
 *.cer
 .DS_Store
 artifacts/
+android/app/approved-models/
+*.onnx
 __pycache__/
