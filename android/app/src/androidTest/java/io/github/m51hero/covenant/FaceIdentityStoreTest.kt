@@ -6,7 +6,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ActivityScenario
 import org.junit.Rule
@@ -86,12 +88,15 @@ class FaceIdentityStoreTest {
     @Test
     fun faceUiKeepsEnrollmentAndVerificationDisabledUntilPipelineIsReady() {
         ActivityScenario.launch(MainActivity::class.java).use {
+            val screen = compose.onNode(hasScrollToIndexAction())
+            screen.performScrollToNode(hasText("هوية المالك"))
             compose.onNodeWithText("هوية المالك").performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("تسجيل المالك").assertIsNotEnabled()
             compose.onNodeWithText("فحص الهوية").assertIsNotEnabled()
             compose.onNodeWithText("شغّل الكاميرا المرئية لفحص توفر النموذجين. لن يُقفل الجهاز تلقائيًا.")
                 .performScrollTo()
                 .assertIsDisplayed()
+            screen.performScrollToNode(hasText("استيراد YuNet وSFace"))
             compose.onNodeWithText("استيراد YuNet وSFace").performScrollTo().assertIsDisplayed()
         }
         assertFalse(store.hasOwnerTemplate())
