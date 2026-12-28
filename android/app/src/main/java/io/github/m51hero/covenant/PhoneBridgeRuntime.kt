@@ -35,6 +35,26 @@ internal class PhoneBridgeRuntime private constructor(context: Context) {
 
     suspend fun refresh() = run { publish(connectedCode()) }
 
+    suspend fun changeHours(hours: ProtectionHours?) = run {
+        store.changeHours(hours, now())
+        publish(connectedCode())
+    }
+
+    suspend fun changeQuota(quota: Int) = run {
+        store.changeQuota(quota, now())
+        publish(connectedCode())
+    }
+
+    suspend fun cancelSetting(hours: Boolean) = run {
+        store.cancelSetting(hours, now())
+        publish(connectedCode())
+    }
+
+    suspend fun bookTomorrow() = run {
+        store.bookTomorrow(now())
+        publish(connectedCode())
+    }
+
     suspend fun selectZone(zone: ZoneId) = run {
         store.requestZone(zone, now())
         publish(connectedCode())

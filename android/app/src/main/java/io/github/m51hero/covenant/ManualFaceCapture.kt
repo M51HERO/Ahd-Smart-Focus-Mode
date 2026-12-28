@@ -8,6 +8,8 @@ import androidx.camera.core.ImageProxy
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicReference
 
+private const val TRIAL_STOPPED = "توقف الاختبار بسبب الجدول أو الإعفاء أو تغيّر حالة الجهاز"
+
 /** One manual click or one bounded trial at a time. Cancellation invalidates in-flight work. */
 internal class ManualFaceCapture {
     val worker = Executors.newSingleThreadExecutor()
@@ -68,7 +70,7 @@ internal class ManualFaceCapture {
         val begin = SystemClock.elapsedRealtime()
         if (!token.allowed()) {
             image.close()
-            main.post { endTrial(token, "توقف الاختبار بسبب الإعفاء أو تغيّر حالة الجهاز") }
+            main.post { endTrial(token, TRIAL_STOPPED) }
             return
         }
         if (token.skipBufferedFrame || !token.calibration.sampleDue(begin)) {
@@ -81,7 +83,7 @@ internal class ManualFaceCapture {
             try {
                 if (trial !== token) return
                 if (!token.allowed()) {
-                    main.post { endTrial(token, "توقف الاختبار بسبب الإعفاء أو تغيّر حالة الجهاز") }
+                    main.post { endTrial(token, TRIAL_STOPPED) }
                     return
                 }
                 pipeline.verifyFrame(frame, token.store::verifyOwner)
@@ -94,7 +96,7 @@ internal class ManualFaceCapture {
         main.post {
             if (active === token) {
                 if (token.allowed()) token.update(report)
-                else endTrial(token, "توقف الاختبار بسبب الإعفاء أو تغيّر حالة الجهاز")
+                else endTrial(token, TRIAL_STOPPED)
             }
         }
     }

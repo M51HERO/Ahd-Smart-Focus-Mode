@@ -28,6 +28,105 @@ class PhoneBridgeStoreTest {
 
     @After fun cleanUp() { store.close(); context.deleteDatabase(database) }
 
+    private fun BridgeClock.advance(ms: Long) = copy(wallMs = wallMs + ms, elapsedMs = elapsedMs + ms)
+
+    @Test fun hoursPersistAndOnlyLoseCoverageAfterFullDelay() {
+        val day = ProtectionHours(480, 1200)
+        val extended = ProtectionHours(420, 1300)
+        val delay = ProtectionSchedule.DELAY_MS
+        store.changeHours(day, now)
+        assertTrue(!store.status(now).protects(now.wallMs))
+        store.requestZone(zone, now)
+        assertTrue(store.status(now).protects(now.wallMs))
+        store.changeHours(extended, now)
+        store.changeHours(day, now)
+        reopen()
+        val pending = store.status(now.advance(delay - 1)).schedule
+        assertEquals(extended, pending.hours)
+        assertEquals(day, pending.pendingHours)
+        assertEquals(now.wallMs + delay, pending.hoursDue)
+        val due = now.advance(delay)
+        assertEquals(day, store.status(due).schedule.hours)
+        assertNull(store.status(due).schedule.pendingHours)
+        store.changeHours(null, due)
+        assertTrue(store.status(due).schedule.disabling)
+        store.cancelSetting(hours = true, clock = due)
+        assertEquals(day, store.status(due.advance(delay)).schedule.hours)
+        store.changeHours(null, due.advance(delay))
+        assertNull(store.status(due.advance(2 * delay)).schedule.hours)
+        assertTrue("hours_cancelled" in store.recentEvents())
+    }
+
+    @Test fun rebootAndWallJumpRestartPendingRelaxations() {
+        val delay = ProtectionSchedule.DELAY_MS
+        store.changeQuota(1, now)
+        store.changeHours(ProtectionHours(0, 0), now)
+        store.changeHours(null, now)
+        val jumped = now.copy(wallMs = now.wallMs + delay)
+        assertEquals(jumped.wallMs + delay, store.status(jumped).schedule.quotaDue)
+        val boot = jumped.advance(delay).copy(bootCount = 2, elapsedMs = 100)
+        assertEquals(boot.wallMs + delay, store.status(boot).schedule.hoursDue)
+        reopen()
+        val pending = store.status(boot.advance(delay - 1)).schedule
+        assertTrue(pending.disabling)
+        assertEquals(0, pending.quota)
+        val done = store.status(boot.advance(delay)).schedule
+        assertEquals(1, done.quota)
+        assertNull(done.hours)
+        assertNull(done.hoursDue)
+        store.changeQuota(5, boot.advance(delay).copy(bootCount = -1))
+        assertEquals("quota_rejected", store.recentEvents().first())
+    }
+
+    @Test fun exceptionBookingsRespectDelayQuotaAndLocalMidnight() {
+        val delay = ProtectionSchedule.DELAY_MS
+        store.requestZone(zone, now)
+        store.changeHours(ProtectionHours(0, 0), now)
+        store.changeQuota(6, now)
+        assertEquals("quota_rejected", store.recentEvents().first())
+        store.changeQuota(5, now)
+        store.cancelSetting(hours = false, clock = now)
+        assertNull(store.status(now).schedule.pendingQuota)
+        store.changeQuota(1, now)
+        store.bookTomorrow(now.advance(delay - 1))
+        assertEquals("exception_rejected", store.recentEvents().first())
+        val morning = now.advance(delay)
+        store.bookTomorrow(morning)
+        assertEquals("exception_booked", store.recentEvents().first())
+        store.bookTomorrow(morning)
+        assertEquals("exception_rejected", store.recentEvents().first())
+        reopen()
+        val guard = store.status(morning)
+        assertEquals(setOf(morning.date(zone).plusDays(1)), guard.schedule.exceptions)
+        val midnight = morning.date(zone).plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        assertTrue(guard.protects(midnight - 1))
+        assertTrue(!guard.protects(midnight))
+        assertTrue(guard.protects(midnight + 2 * delay))
+        val following = morning.advance(2 * delay)
+        store.bookTomorrow(following)
+        assertEquals("exception_rejected", store.recentEvents().first())
+        store.changeQuota(0, following)
+        assertEquals(0, store.status(following).schedule.quota)
+    }
+
+    @Test fun upgradeRetainsFrozenPlanZoneSequenceAndAcknowledgement() {
+        val pair = ByteArray(16)
+        store.requestZone(zone, now)
+        store.reserveSequence(pair)
+        store.apply(requireNotNull(store.request(now)), reply(pair, 10, 1), now)
+        store.writableDatabase.apply {
+            execSQL("DROP TABLE exception_day")
+            execSQL("DROP TABLE protection")
+            version = 1
+        }
+        reopen()
+        assertEquals(ProtectionSchedule(), store.status(now).schedule)
+        assertEquals(zone.id, store.status(now).zoneId)
+        assertEquals(hash, store.request(now)?.frozen?.hash)
+        assertEquals(2uL, store.reserveSequence(pair))
+        assertEquals(PendingBridgeAck(hash, 10uL), store.pendingAck(pair))
+    }
+
     @Test fun persistsSequenceNonceAndFrozenCommitmentAcrossReopenAndRepair() {
         store.requestZone(zone, now)
         val pair = ByteArray(16)

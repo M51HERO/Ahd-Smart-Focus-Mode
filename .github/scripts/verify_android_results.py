@@ -38,6 +38,10 @@ REQUIRED_TESTS_BY_CLASS = {
         "streamingIntegrityCheckRejectsModifiedAndTruncatedBytes",
     },
     "io.github.m51hero.covenant.PhoneBridgeStoreTest": {
+        "hoursPersistAndOnlyLoseCoverageAfterFullDelay",
+        "rebootAndWallJumpRestartPendingRelaxations",
+        "exceptionBookingsRespectDelayQuotaAndLocalMidnight",
+        "upgradeRetainsFrozenPlanZoneSequenceAndAcknowledgement",
         "persistsSequenceNonceAndFrozenCommitmentAcrossReopenAndRepair",
         "grantAndReplayLedgerRollbackWhenStoringTheGrantEventFails",
         "cancellingZoneChangeAndSystemZoneBroadcastPreserveManifestAndRevokeExemption",

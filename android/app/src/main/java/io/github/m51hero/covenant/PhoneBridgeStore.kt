@@ -4,13 +4,14 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Base64
 
 /** Durable, app-private bridge state. Pairing secrets belong only in PairingCredentialStore. */
 internal class PhoneBridgeStore(context: Context, databaseName: String = "phone_bridge.db") :
-    SQLiteOpenHelper(context.applicationContext, databaseName, null, 1) {
+    SQLiteOpenHelper(context.applicationContext, databaseName, null, 2) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE direction_state (pair_id TEXT NOT NULL, direction TEXT NOT NULL, sequence TEXT NOT NULL, PRIMARY KEY(pair_id, direction))")
@@ -20,9 +21,19 @@ internal class PhoneBridgeStore(context: Context, databaseName: String = "phone_
         db.execSQL("CREATE TABLE bridge_event (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, wall INTEGER NOT NULL)")
         db.execSQL("CREATE TABLE guard_state (id INTEGER PRIMARY KEY CHECK(id=1), zone TEXT, pending_zone TEXT, zone_after_wall INTEGER, zone_after_elapsed INTEGER, zone_boot INTEGER, wall INTEGER, elapsed INTEGER, boot INTEGER, exemption_expiry INTEGER)")
         db.execSQL("INSERT INTO guard_state (id) VALUES (1)")
+        createSchedule(db)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = error("Unexpected bridge database version.")
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        check(oldVersion == 1 && newVersion == 2)
+        createSchedule(db)
+    }
+
+    private fun createSchedule(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE protection (kind TEXT PRIMARY KEY, active INTEGER, pending INTEGER, after_wall INTEGER, after_elapsed INTEGER, boot INTEGER)")
+        db.execSQL("INSERT INTO protection(kind,active) VALUES ('hours',NULL),('quota',0)")
+        db.execSQL("CREATE TABLE exception_day (day TEXT PRIMARY KEY NOT NULL)")
+    }
 
     fun request(clock: BridgeClock): PhonePoll? = write { db ->
         val state = maintainClock(db, clock)
@@ -64,7 +75,76 @@ internal class PhoneBridgeStore(context: Context, databaseName: String = "phone_
 
     fun status(clock: BridgeClock): BridgeGuardStatus = write { db ->
         val state = maintainClock(db, clock)
-        BridgeGuardStatus(state.zone?.id, state.pendingZone?.id, state.expiry)
+        BridgeGuardStatus(state.zone?.id, state.pendingZone?.id, state.expiry, schedule(db))
+    }
+
+    fun changeHours(hours: ProtectionHours?, clock: BridgeClock) = write { db ->
+        maintainClock(db, clock)
+        val old = schedule(db).hours
+        val value = hours?.let { it.start * 1440 + it.end } ?: DISABLED
+        changeSetting(db, "hours", value, old != null && (hours == null || hours.removesCoverage(old)), clock)
+    }
+
+    fun changeQuota(quota: Int, clock: BridgeClock) = write { db ->
+        maintainClock(db, clock)
+        if (quota !in 0..ProtectionSchedule.MAX_QUOTA) event(db, "quota_rejected", clock)
+        else changeSetting(db, "quota", quota, quota > schedule(db).quota, clock)
+    }
+
+    fun cancelSetting(hours: Boolean, clock: BridgeClock) = write { db ->
+        maintainClock(db, clock)
+        val kind = if (hours) "hours" else "quota"
+        db.execSQL("UPDATE protection SET pending=NULL,after_wall=NULL,after_elapsed=NULL,boot=NULL WHERE kind=?", arrayOf(kind))
+        event(db, kind + "_cancelled", clock)
+    }
+
+    fun bookTomorrow(clock: BridgeClock) = write { db ->
+        val zone = maintainClock(db, clock).zone
+        val now = Instant.ofEpochMilli(clock.wallMs)
+        if (zone != null && clock.bootCount >= 0 && schedule(db).canBookTomorrow(now, zone)) {
+            db.insertOrThrow("exception_day", null, values("day" to clock.date(zone).plusDays(1).toString()))
+            event(db, "exception_booked", clock)
+        } else event(db, "exception_rejected", clock)
+    }
+
+    private fun changeSetting(db: SQLiteDatabase, kind: String, value: Int, delayed: Boolean, clock: BridgeClock) {
+        if (delayed && clock.bootCount < 0) {
+            event(db, kind + "_rejected", clock)
+            return
+        }
+        val settings = if (delayed) values("pending" to value, "boot" to clock.bootCount,
+            "after_wall" to clock.wallMs + ProtectionSchedule.DELAY_MS,
+            "after_elapsed" to clock.elapsedMs + ProtectionSchedule.DELAY_MS)
+        else values("active" to value, "pending" to null, "after_wall" to null, "after_elapsed" to null, "boot" to null)
+        check(db.update("protection", settings, "kind=?", arrayOf(kind)) == 1)
+        event(db, kind + if (delayed) "_scheduled" else "_applied", clock)
+    }
+
+    private fun schedule(db: SQLiteDatabase): ProtectionSchedule {
+        val values = db.rawQuery("SELECT kind,active,pending,after_wall FROM protection", null).use { c ->
+            fun number(index: Int) = if (c.isNull(index)) null else c.getInt(index)
+            buildMap { while (c.moveToNext()) put(c.getString(0), Triple(number(1), number(2), if (c.isNull(3)) null else c.getLong(3))) }
+        }
+        val days = db.rawQuery("SELECT day FROM exception_day", null).use { c ->
+            buildSet { while (c.moveToNext()) add(LocalDate.parse(c.getString(0))) }
+        }
+        fun hours(v: Int?) = v?.takeUnless { it == DISABLED }?.let { ProtectionHours(it / 1440, it % 1440) }
+        val h = values.getValue("hours")
+        val q = values.getValue("quota")
+        return ProtectionSchedule(hours(h.first), hours(h.second), requireNotNull(q.first), q.second, days,
+            disabling = h.second == DISABLED, hoursDue = h.third, quotaDue = q.third)
+    }
+
+    private fun maintainSchedule(db: SQLiteDatabase, clock: BridgeClock, invalid: Boolean) {
+        val delay = ProtectionSchedule.DELAY_MS
+        db.execSQL("UPDATE protection SET after_wall=?, after_elapsed=?, boot=? WHERE pending IS NOT NULL AND (boot<>? OR ?=1)",
+            arrayOf<Any>(clock.wallMs + delay, clock.elapsedMs + delay, clock.bootCount, clock.bootCount, if (invalid) 1 else 0))
+        if (clock.bootCount < 0) return
+        val due = db.rawQuery("SELECT kind,pending FROM protection WHERE pending IS NOT NULL AND boot=? AND after_wall<=? AND after_elapsed<=?",
+            arrayOf(clock.bootCount.toString(), clock.wallMs.toString(), clock.elapsedMs.toString())).use { c ->
+            buildList { while (c.moveToNext()) add(c.getString(0) to c.getInt(1)) }
+        }
+        for ((kind, value) in due) changeSetting(db, kind, value, false, clock)
     }
 
     fun clockChanged(clock: BridgeClock, systemZoneChanged: Boolean) = write { db ->
@@ -172,6 +252,7 @@ internal class PhoneBridgeStore(context: Context, databaseName: String = "phone_
             )
         }
         val invalid = previous.clock?.let(now::invalidSince) ?: false
+        maintainSchedule(db, now, invalid)
         val expired = previous.expiry?.let { now.wallMs >= it } ?: false
         var next = previous.copy(clock = now, expiry = previous.expiry.takeUnless { invalid || expired })
         if (invalid) {
@@ -231,6 +312,7 @@ internal class PhoneBridgeStore(context: Context, databaseName: String = "phone_
     )
 
     private companion object {
+        const val DISABLED = -1
         const val PHONE_TO_PC = "phone_to_pc"
         const val PC_TO_PHONE = "pc_to_phone"
         const val NONCE_RETENTION_MS = 48 * 60 * 60 * 1_000L
@@ -251,5 +333,12 @@ internal class PhoneBridgeStore(context: Context, databaseName: String = "phone_
     }
 }
 
-internal data class BridgeGuardStatus(val zoneId: String?, val pendingZoneId: String?, val expiry: Long?)
+internal data class BridgeGuardStatus(
+    val zoneId: String?, val pendingZoneId: String?, val expiry: Long?,
+    val schedule: ProtectionSchedule = ProtectionSchedule(),
+) {
+    fun protects(wallMs: Long): Boolean = zoneId?.let {
+        schedule.protects(Instant.ofEpochMilli(wallMs), ZoneId.of(it))
+    } == true
+}
 internal data class PendingBridgeAck(val hash: String, val responseSequence: ULong)

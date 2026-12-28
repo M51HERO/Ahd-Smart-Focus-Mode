@@ -1,0 +1,58 @@
+package io.github.m51hero.covenant
+
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+
+/** Local wall-clock interval [start, end). Equal endpoints protect the whole day. */
+internal data class ProtectionHours(val start: Int, val end: Int) {
+    init { require(start in 0..1439 && end in 0..1439) }
+
+    fun contains(minute: Int): Boolean = when {
+        start < end -> minute in start until end
+        else -> minute >= start || minute < end
+    }
+
+    fun removesCoverage(previous: ProtectionHours) = (0..1439).any { previous.contains(it) && !contains(it) }
+    fun label() = if (start == end) "طوال اليوم" else "من "+format(start)+" إلى "+format(end) +
+        if (end < start) " من اليوم التالي" else ""
+
+    companion object {
+        fun format(minute: Int) = LocalTime.ofSecondOfDay(minute * 60L).toString()
+        fun parse(text: String): Int {
+            val value = text.trim().map { it.digitToIntOrNull()?.digitToChar() ?: it }.joinToString("")
+            require(value.matches(Regex("[0-9]{1,2}:[0-9]{2}")))
+            return LocalTime.of(value.substringBefore(':').toInt(), value.substringAfter(':').toInt()).toSecondOfDay() / 60
+        }
+    }
+}
+
+internal data class ProtectionSchedule(
+    val hours: ProtectionHours? = null,
+    val pendingHours: ProtectionHours? = null,
+    val quota: Int = 0,
+    val pendingQuota: Int? = null,
+    val exceptions: Set<LocalDate> = emptySet(),
+    val disabling: Boolean = false,
+    val hoursDue: Long? = null,
+    val quotaDue: Long? = null,
+) {
+    fun protects(instant: Instant, zone: ZoneId): Boolean {
+        val local = instant.atZone(zone)
+        return local.toLocalDate() !in exceptions && hours?.contains(local.toLocalTime().toSecondOfDay() / 60) == true
+    }
+
+    fun canBookTomorrow(instant: Instant, zone: ZoneId): Boolean {
+        val day = instant.atZone(zone).toLocalDate().plusDays(1)
+        val used = exceptions.count { it.year == day.year && it.month == day.month }
+        return day.atStartOfDay(zone).toLocalDate() == day &&
+            quota in 1..MAX_QUOTA && used < quota && day !in exceptions &&
+            day.atStartOfDay(zone).toInstant().toEpochMilli() - instant.toEpochMilli() >= DELAY_MS
+    }
+
+    companion object {
+        const val MAX_QUOTA = 5
+        const val DELAY_MS = 12 * 60 * 60 * 1000L
+    }
+}

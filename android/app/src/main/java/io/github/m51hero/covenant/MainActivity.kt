@@ -204,7 +204,7 @@ class MainActivity : ComponentActivity() {
         if (capturing) return
         capturing = true
         report = null
-        faceStatus = "جارٍ التحقق من حالة الإعفاء…"
+        faceStatus = "جارٍ التحقق من ساعات الحماية والإعفاء…"
         lifecycleScope.launch {
             phoneBridge.refresh()
             if (capture !== session) return@launch
@@ -212,11 +212,19 @@ class MainActivity : ComponentActivity() {
             val keyguard = getSystemService(KeyguardManager::class.java)
             val allowed = {
                 val status = phoneBridge.status.value
-                canCalibrate(power.isInteractive, keyguard.isDeviceLocked, status.code != BridgeSyncCode.STORAGE_FAILED,
-                    status.guard.expiry, System.currentTimeMillis())
+                val now = System.currentTimeMillis()
+                status.guard.protects(now) && canCalibrate(power.isInteractive, keyguard.isDeviceLocked,
+                    status.code != BridgeSyncCode.STORAGE_FAILED, status.guard.expiry, now)
             }
             if (!allowed()) {
-                finishCalibration("الاختبار غير متاح أثناء الإعفاء أو تعذّر قراءة حالة الجهاز")
+                val status = phoneBridge.status.value
+                finishCalibration(when {
+                    status.code == BridgeSyncCode.STORAGE_FAILED -> "تعذّرت قراءة الإعدادات"
+                    status.guard.zoneId == null -> "احفظ المنطقة الزمنية في قسم الاقتران أولًا"
+                    status.guard.schedule.hours == null -> "حدّد ساعات الحماية واحفظها أولًا"
+                    !status.guard.protects(System.currentTimeMillis()) -> "الوقت خارج ساعات الحماية أو اليوم مستثنى"
+                    else -> "الاختبار غير متاح أثناء الإعفاء أو قفل الشاشة"
+                })
                 return@launch
             }
             calibrating = true
@@ -476,9 +484,10 @@ private fun CovenantScreen(
                 if (modelFeedback.isNotBlank()) Text(modelFeedback)
             }
         }
+        item { PhoneBridgeSetup(phoneBridge, onScanStarted = stopCamera) }
+        item { ProtectionSetup(phoneBridge) }
         item { Text("السجل الأخير", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
         items(state.events) { event -> Text(event, style = MaterialTheme.typography.bodySmall) }
-        item { PhoneBridgeSetup(phoneBridge, onScanStarted = stopCamera) }
     }
 }
 
