@@ -2,13 +2,50 @@ package io.github.m51hero.covenant
 
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.ByteArrayInputStream
+import java.io.File
 import java.nio.ByteBuffer
 import java.security.MessageDigest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
 
 class FaceModelArtifactsTest {
+    @get:Rule val folder = TemporaryFolder()
+
+    @Test
+    fun privateImportVerifiesBothFilesBeforeReplacingEither() {
+        val a = "test input one".toByteArray()
+        val b = "test second input".toByteArray()
+        val catalog = listOf(testArtifact(a), testArtifact(b))
+        val files = FaceModelFiles(folder.root, catalog)
+        fun install(first: ByteArray, second: ByteArray) = files.install(listOf(
+            { ByteArrayInputStream(first) }, { ByteArrayInputStream(second) },
+        ))
+        assertTrue(runCatching { install(a, a) }.isFailure)
+        assertFalse(files.hasPair())
+        install(b, a)
+        assertTrue(runCatching { install(a, b.reversedArray()) }.isFailure)
+        val reopened = FaceModelFiles(folder.root, catalog)
+        assertTrue(reopened.hasPair())
+        catalog.forEach { model -> reopened.open(model).use { FaceModelIntegrity.verify(it, model).getOrThrow() } }
+        assertEquals(2, folder.root.walk().count(File::isFile))
+    }
+
+    @Test
+    fun modifiedImportCannotReachOnnxRuntime() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val directory = folder.newFolder("face-models")
+        for (model in FaceModelCatalog.all) {
+            java.io.RandomAccessFile(File(directory, model.sha256), "rw").use { it.setLength(model.sizeBytes) }
+        }
+        val files = FaceModelFiles(folder.root)
+        assertTrue(files.hasPair())
+        OnnxFacePipeline.open(context.assets, files).use { assertFalse(it.isReady) }
+    }
+
     @Test
     fun pipelineRequiresBothPinnedAssets() {
         val assets = InstrumentationRegistry.getInstrumentation().targetContext.assets

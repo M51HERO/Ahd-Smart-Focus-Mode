@@ -49,6 +49,18 @@ internal object YuNet {
 
     /** Manual capture must have exactly one face after non-maximum suppression. */
     fun landmarks(frame: FaceFrameInput, outputs: Map<String, FloatArray>): FloatArray {
+        val faces = detections(outputs, single = true)
+        return (faces.singleOrNull() ?: error("face_not_found")).checkedPoints(Resize(frame))
+    }
+
+    /** Limit recognition work by face area after score-ordered cross-stride suppression. */
+    fun largestFaces(frame: FaceFrameInput, outputs: Map<String, FloatArray>): List<FloatArray> {
+        val resize = Resize(frame)
+        return detections(outputs, single = false).sortedByDescending { it.w * it.h }.take(3)
+            .mapNotNull { runCatching { it.checkedPoints(resize) }.getOrNull() }
+    }
+
+    private fun detections(outputs: Map<String, FloatArray>, single: Boolean): List<Detection> {
         val candidates = mutableListOf<Detection>()
         for (stride in strides) {
             val cols = SIZE / stride
@@ -78,10 +90,13 @@ internal object YuNet {
                 candidates += Detection(score, cx - w / 2, cy - h / 2, w, h, points)
             }
         }
-        val best = candidates.maxByOrNull { it.score } ?: error("face_not_found")
-        // A second survivor would already be ambiguous, so only the first NMS step is needed.
-        check(candidates.all { it === best || best.iou(it) > NMS_IOU }) { "multiple_faces" }
-        return best.checkedPoints(Resize(frame))
+        val kept = mutableListOf<Detection>()
+        for (face in candidates.sortedByDescending { it.score }) {
+            if (kept.any { it.iou(face) > NMS_IOU }) continue
+            check(!single || kept.isEmpty()) { "multiple_faces" }
+            kept += face
+        }
+        return kept
     }
 
     private class Detection(

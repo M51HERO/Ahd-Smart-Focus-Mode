@@ -2,6 +2,7 @@ package io.github.m51hero.covenant
 
 import android.content.res.AssetManager
 import java.io.InputStream
+import java.io.OutputStream
 import java.security.MessageDigest
 
 /** Immutable upstream identity and declared directory license for a face-model artifact. */
@@ -60,21 +61,31 @@ object FaceModelCatalog {
 /** Streaming verifier shared by packaged-asset checks and deterministic tests. */
 object FaceModelIntegrity {
     fun verify(input: InputStream, artifact: FaceModelArtifact): Result<Unit> = runCatching {
+        identify(input, listOf(artifact))
+    }
+
+    /** Identify by exact bytes, never by provider-supplied name, MIME type or size. */
+    internal fun identify(
+        input: InputStream, candidates: List<FaceModelArtifact>, copy: OutputStream? = null,
+    ): FaceModelArtifact {
+        val limit = candidates.maxOf { it.sizeBytes }
         val digest = MessageDigest.getInstance("SHA-256")
         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
         var size = 0L
         while (true) {
-            val read = input.read(buffer)
+            val read = input.read(buffer, 0, minOf(buffer.size.toLong(), limit - size + 1).toInt())
             if (read < 0) break
-            if (read == 0) continue
+            check(read > 0 && size + read <= limit) { "face_model_size_mismatch" }
             size += read
             digest.update(buffer, 0, read)
+            copy?.write(buffer, 0, read)
         }
-        check(size == artifact.sizeBytes) { "face_model_size_mismatch" }
+        check(candidates.any { it.sizeBytes == size }) { "face_model_size_mismatch" }
         val actualHash = digest.digest().joinToString("") { byte ->
             "%02x".format(byte.toInt() and 0xff)
         }
-        check(actualHash == artifact.sha256) { "face_model_integrity_failed" }
+        return candidates.singleOrNull { it.sizeBytes == size && it.sha256 == actualHash }
+            ?: error("face_model_integrity_failed")
     }
 
     fun verifyPackaged(assets: AssetManager, artifact: FaceModelArtifact): Result<Unit> = runCatching {

@@ -41,9 +41,7 @@ internal fun CameraPreview(
             .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
             .build()
-        val providerFuture = if (lifecycleOwner == null) {
-            null
-        } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+        val providerFuture = if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             onError("permission_missing")
             null
         } else {
@@ -53,7 +51,7 @@ internal fun CameraPreview(
                     if (disposed) return@addListener
                     try {
                         val provider = future.get()
-                        capture.initialize(context.assets) { ready ->
+                        capture.initialize(context.applicationContext) { ready ->
                             if (!disposed) {
                                 try {
                                     if (ready) {
@@ -73,9 +71,6 @@ internal fun CameraPreview(
                     }
                 }, ContextCompat.getMainExecutor(context))
             }
-        }
-        if (lifecycleOwner == null) {
-            onError("lifecycle_owner_missing")
         }
         onDispose {
             disposed = true

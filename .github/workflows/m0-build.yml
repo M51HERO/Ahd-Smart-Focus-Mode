@@ -126,6 +126,14 @@ jobs:
           cache-read-only: ${{ inputs.validation_only || (github.event.repository != null && github.ref_name != github.event.repository.default_branch) }}
       - name: Build Android test app
         run: gradle --no-daemon -p android :app:assembleDebug
+      - name: Ensure public test APK has no bundled face weights
+        run: |
+          python3 - <<'PY'
+          import zipfile
+          with zipfile.ZipFile('android/app/build/outputs/apk/debug/app-debug.apk') as apk:
+              if any(name.lower().endswith('.onnx') or name.lower().startswith('assets/face/') for name in apk.namelist()):
+                  raise SystemExit('Unexpected face model assets in test APK')
+          PY
       - name: Run Android protocol JVM unit tests
         run: gradle --no-daemon -p android :app:testDebugUnitTest
       - name: Upload Android protocol JVM test evidence

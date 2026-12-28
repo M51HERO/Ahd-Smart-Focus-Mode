@@ -28,6 +28,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     // Only an explicitly opted-in local debug build can package the reviewed model files.

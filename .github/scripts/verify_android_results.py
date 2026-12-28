@@ -30,6 +30,8 @@ REQUIRED_TESTS_BY_CLASS = {
         "faceUiKeepsEnrollmentAndVerificationDisabledUntilPipelineIsReady",
     },
     "io.github.m51hero.covenant.FaceModelArtifactsTest": {
+        "privateImportVerifiesBothFilesBeforeReplacingEither",
+        "modifiedImportCannotReachOnnxRuntime",
         "pipelineRequiresBothPinnedAssets",
         "catalogPinsImmutableSourcesLicensesAndFileDigests",
         "streamingIntegrityCheckAcceptsExactBytes",

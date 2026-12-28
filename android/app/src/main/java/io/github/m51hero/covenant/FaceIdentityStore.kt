@@ -16,12 +16,6 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-data class FaceVerification(
-    val decision: FaceDecision,
-    val score: Float? = null,
-    val reason: String,
-)
-
 /**
  * Encrypted owner-template storage and embedding comparison.
  *

@@ -10,6 +10,9 @@ internal interface FaceCapturePipeline : AutoCloseable {
 
     fun captureEmbedding(frame: FaceFrameInput): Result<FloatArray>
 
+    fun verifyFrame(frame: FaceFrameInput, verify: (FloatArray) -> FaceVerification): FaceVerification =
+        FaceVerification(FaceDecision.UNVERIFIABLE, reason = "face_models_not_installed")
+
     override fun close() = Unit
 }
 

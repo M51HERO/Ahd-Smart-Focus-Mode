@@ -96,6 +96,32 @@ class YuNetTest {
     }
 
     @Test
+    fun ranksByAreaAfterSuppressionAndLimitsRecognitionToThreeFaces() {
+        val heads = outputs().apply {
+            addFace(x = 80, width = 96f, confidence = 1f)
+            addFace(x = 224, width = 112f)
+            addFace(x = 368, width = 144f)
+            addFace(x = 528, width = 160f, confidence = 0.85f)
+            addFace(stride = 8, x = 536, width = 160f, confidence = 0.82f)
+        }
+        val faces = YuNet.largestFaces(frame(), heads)
+        assertEquals(listOf(504f, 344f, 200f), faces.map { it[0] })
+        reject("multiple_faces", heads)
+    }
+
+    @Test
+    fun badLandmarksDoNotHideAnotherVerifiedFaceOrPromoteAFourthFace() {
+        val heads = outputs().apply {
+            addFace(x = 80, width = 96f)
+            addFace(x = 224, width = 112f)
+            addFace(x = 368, width = 144f)
+            addFace(x = 528, width = 160f, keypoints = FloatArray(10))
+        }
+        assertEquals(listOf(344f, 200f), YuNet.largestFaces(frame(), heads).map { it[0] })
+        assertEquals(emptyList<FloatArray>(), YuNet.largestFaces(frame(), outputs()))
+    }
+
+    @Test
     fun invalidHeadMustNotProduceAResultEvenWhenAnotherStrideDetectsAFace() {
         val heads = outputs().apply { addFace() }
         reject("yunet_output_invalid", heads - "obj_8")

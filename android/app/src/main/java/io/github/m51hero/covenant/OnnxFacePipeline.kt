@@ -6,6 +6,7 @@ import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import ai.onnxruntime.TensorInfo
 import android.content.res.AssetManager
+import java.io.ByteArrayInputStream
 import java.io.DataInputStream
 import java.nio.FloatBuffer
 
@@ -21,11 +22,30 @@ internal class OnnxFacePipeline private constructor(
     override fun captureEmbedding(frame: FaceFrameInput): Result<FloatArray> = runCatching {
         val heads = detector.infer(YuNet.input(frame), YuNet.SIZE, detectorShapes)
         val points = YuNet.landmarks(frame, heads)
-        val features = recognizer.infer(
-            SFace.input(frame, points), SFace.SIZE,
-            mapOf(recognizer.outputNames.single() to longArrayOf(1, 128)),
-        )
-        SFace.normalize(features.values.single())
+        embedding(SFace.input(frame, points))
+    }
+
+    override fun verifyFrame(frame: FaceFrameInput, verify: (FloatArray) -> FaceVerification): FaceVerification {
+        val heads = detector.infer(YuNet.input(frame), YuNet.SIZE, detectorShapes)
+        val faces = YuNet.largestFaces(frame, heads)
+        return bestFace(faces) { points ->
+            val input = try { SFace.input(frame, points) } catch (_: IllegalArgumentException) { return@bestFace null }
+            val candidate = embedding(input)
+            try { verify(candidate) } finally { candidate.fill(0f) }
+        }
+    }
+
+    private fun embedding(input: FloatArray): FloatArray {
+        val features = recognizer.infer(input, SFace.SIZE,
+            mapOf(recognizer.outputNames.single() to longArrayOf(1, 128)))
+        return SFace.normalize(features.values.single())
+    }
+
+    /** Exercise both output contracts without a camera image or an enrolled identity. */
+    private fun checkGraphs() {
+        val heads = detector.infer(FloatArray(3 * YuNet.SIZE * YuNet.SIZE), YuNet.SIZE, detectorShapes)
+        check(heads.keys == detectorShapes.keys && heads.values.all { values -> values.all { it.isFinite() } })
+        embedding(FloatArray(3 * SFace.SIZE * SFace.SIZE) { (it % 256).toFloat() }).fill(0f)
     }
 
     private fun OrtSession.infer(
@@ -65,17 +85,25 @@ internal class OnnxFacePipeline private constructor(
             }
         }
 
-        fun open(assets: AssetManager): FaceCapturePipeline {
-            // Verify both immutable APK assets before loading either graph or the native library.
-            if (FaceModelCatalog.all.any { FaceModelIntegrity.verifyPackaged(assets, it).isFailure }) {
-                return UnavailableFaceCapturePipeline()
-            }
+        fun open(assets: AssetManager, files: FaceModelFiles? = null): FaceCapturePipeline {
+            // Verify the exact bytes passed to ORT, including private debug imports.
+            val imported = files?.takeIf { BuildConfig.DEBUG && it.hasPair() }
+            val inputs = runCatching {
+                FaceModelCatalog.all.associateWith { artifact ->
+                    val stream = imported?.open(artifact) ?: assets.open(artifact.assetPath)
+                    DataInputStream(stream).use { input ->
+                        val bytes = ByteArray(artifact.sizeBytes.toInt())
+                        input.readFully(bytes)
+                        check(input.read() == -1)
+                        FaceModelIntegrity.verify(ByteArrayInputStream(bytes), artifact).getOrThrow()
+                        bytes
+                    }
+                }
+            }.getOrNull() ?: return UnavailableFaceCapturePipeline()
             val env = OrtEnvironment.getEnvironment()
             val options = OrtSession.SessionOptions()
             fun session(artifact: FaceModelArtifact, size: Int, outputs: Set<String>?): OrtSession {
-                val bytes = ByteArray(artifact.sizeBytes.toInt())
-                DataInputStream(assets.open(artifact.assetPath)).use { it.readFully(bytes) }
-                val model = env.createSession(bytes, options)
+                val model = env.createSession(inputs.getValue(artifact), options)
                 try {
                     val info = model.inputInfo.values.single().info as TensorInfo
                     check(info.type == OnnxJavaType.FLOAT && info.shape.contentEquals(
@@ -92,7 +120,13 @@ internal class OnnxFacePipeline private constructor(
                 options.setIntraOpNumThreads(2)
                 val detector = session(FaceModelCatalog.YUNET, YuNet.SIZE, detectorShapes.keys)
                 try {
-                    return OnnxFacePipeline(detector, session(FaceModelCatalog.SFACE, SFace.SIZE, null), options)
+                    val recognizer = session(FaceModelCatalog.SFACE, SFace.SIZE, null)
+                    try {
+                        return OnnxFacePipeline(detector, recognizer, options).also { it.checkGraphs() }
+                    } catch (failure: Throwable) {
+                        recognizer.close()
+                        throw failure
+                    }
                 } catch (failure: Throwable) {
                     detector.close()
                     throw failure

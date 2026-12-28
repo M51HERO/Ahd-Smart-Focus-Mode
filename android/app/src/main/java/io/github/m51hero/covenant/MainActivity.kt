@@ -1,6 +1,7 @@
 package io.github.m51hero.covenant
 
 import android.Manifest
+import android.app.KeyguardManager
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
@@ -8,9 +9,11 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -34,6 +37,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
@@ -48,11 +55,40 @@ class MainActivity : ComponentActivity() {
     private val enrollment = FaceEnrollment()
     private var capture by mutableStateOf<ManualFaceCapture?>(null)
     private var capturing by mutableStateOf(false)
+    private var calibrating by mutableStateOf(false)
+    private var report by mutableStateOf<CalibrationReport?>(null)
     private var enrolled by mutableStateOf(false)
     private val phoneBridge by lazy { PhoneBridgeRuntime.get(this) }
     private var state by mutableStateOf(GuardianState(false, false, false, false, "لم تصل نبضة بعد", emptyList()))
     private var cameraPreviewActive by mutableStateOf(false)
     private var faceStatus by mutableStateOf("")
+    private var modelFeedback by mutableStateOf("")
+    private var importing by mutableStateOf(false)
+    private val modelPicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (!BuildConfig.DEBUG || importing || uris.isEmpty()) return@registerForActivityResult
+        if (uris.size != 2 || uris.any { it.scheme != "content" }) {
+            modelFeedback = "اختر ملفَي YuNet وSFace معًا."
+            return@registerForActivityResult
+        }
+        importing = true
+        modelFeedback = "جارٍ التحقق من الملفين واختبار التشغيل…"
+        lifecycleScope.launch {
+            try {
+                modelFeedback = withContext(Dispatchers.IO) {
+                    val files = FaceModelFiles(noBackupFilesDir)
+                    val installed = runCatching {
+                        files.install(uris.map { uri -> { checkNotNull(contentResolver.openInputStream(uri)) } })
+                    }
+                    when {
+                        installed.isFailure -> "تعذّر الاستيراد. تأكد من اكتمال الملفين ومطابقة البصمتين وتوفر مساحة كافية."
+                        runCatching { OnnxFacePipeline.open(assets, files).use { it.isReady } }.getOrDefault(false) ->
+                            "نجح التحقق من YuNet وSFace وتشغيلهما. شغّل الكاميرا المرئية للمتابعة."
+                        else -> "تطابقت البصمتان لكن تعذّر تشغيل النموذجين على الجهاز."
+                    }
+                }
+            } finally { importing = false }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -66,6 +102,8 @@ class MainActivity : ComponentActivity() {
                     state, faceStatus, capture != null, capturing, enrolled, ::onCaptureChanged,
                     ::enableAdmin, ::lockNow, ::startGuardian, ::stopGuardian, ::startCameraPreview,
                     ::stopCameraPreview, ::onCameraError, ::verifyOwnerFace, ::enrollOwnerFace, ::refresh, phoneBridge,
+                    modelFeedback, importing, { modelPicker.launch(arrayOf("*/*")) },
+                    calibrating, report, ::toggleCalibration,
                 )
             }
         }
@@ -114,6 +152,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startCameraPreview() {
+        if (importing) return
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.CAMERA), REQUEST_CAMERA_PERMISSION)
             return
@@ -146,10 +185,50 @@ class MainActivity : ComponentActivity() {
 
     private fun onCaptureChanged(session: ManualFaceCapture?) {
         capture?.cancel()
+        calibrating = false
+        report = null
         capture = session
         capturing = false
         enrollment.clear()
         faceStatus = if (session != null && !enrolled) enrollmentPrompt() else initialFaceStatus()
+    }
+
+    private fun toggleCalibration() {
+        val session = capture ?: return
+        if (!BuildConfig.DEBUG || !enrolled || !cameraPreviewActive) return
+        if (calibrating) {
+            session.cancel()
+            finishCalibration("أوقفت الاختبار")
+            return
+        }
+        if (capturing) return
+        capturing = true
+        report = null
+        faceStatus = "جارٍ التحقق من حالة الإعفاء…"
+        lifecycleScope.launch {
+            phoneBridge.refresh()
+            if (capture !== session) return@launch
+            val power = getSystemService(PowerManager::class.java)
+            val keyguard = getSystemService(KeyguardManager::class.java)
+            val allowed = {
+                val status = phoneBridge.status.value
+                canCalibrate(power.isInteractive, keyguard.isDeviceLocked, status.code != BridgeSyncCode.STORAGE_FAILED,
+                    status.guard.expiry, System.currentTimeMillis())
+            }
+            if (!allowed()) {
+                finishCalibration("الاختبار غير متاح أثناء الإعفاء أو تعذّر قراءة حالة الجهاز")
+                return@launch
+            }
+            calibrating = true
+            faceStatus = "اختبار حضور مرئي لمدة دقيقة. لن يُقفل الجهاز."
+            session.calibrate(faceStore, allowed, { report = it }, ::finishCalibration)
+        }
+    }
+
+    private fun finishCalibration(reason: String) {
+        calibrating = false
+        capturing = false
+        faceStatus = if (report == null) "$reason. لا توجد قياسات." else reason
     }
 
     private fun enrollmentPrompt(): String {
@@ -320,6 +399,12 @@ private fun CovenantScreen(
     enrollOwnerFace: () -> Unit,
     refresh: () -> Unit,
     phoneBridge: PhoneBridgeRuntime,
+    modelFeedback: String,
+    importing: Boolean,
+    importPair: () -> Unit,
+    calibrating: Boolean,
+    report: CalibrationReport?,
+    toggleCalibration: () -> Unit,
 ) {
     LazyColumn(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
@@ -332,6 +417,7 @@ private fun CovenantScreen(
                 Text("حالة الحراسة", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text("Device Admin: " + if (state.admin) "مفعّل" else "يحتاج تفعيل")
                 Text("الخدمة: " + if (state.running) "تعمل" else "متوقفة")
+                Text("خدمة النبضة والمزامنة لا تشغّل الكاميرا أو القفل التلقائي.", style = MaterialTheme.typography.bodySmall)
                 Text("الكاميرا: " + if (state.cameraReady) "إذن متاح" else "تحتاج إذن")
                 Text("آخر نبضة: " + state.heartbeat)
             } }
@@ -344,7 +430,7 @@ private fun CovenantScreen(
                 if (state.cameraPreviewActive) {
                     OutlinedButton(stopCamera, Modifier.fillMaxWidth()) { Text("إيقاف الكاميرا المرئية") }
                 } else {
-                    Button(startCamera, Modifier.fillMaxWidth()) { Text("تشغيل الكاميرا المرئية") }
+                    Button(startCamera, Modifier.fillMaxWidth(), enabled = !importing) { Text("تشغيل الكاميرا المرئية") }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(lockNow, Modifier.weight(1f)) { Text("قفل الآن") }
@@ -361,12 +447,18 @@ private fun CovenantScreen(
                         when {
                             !state.cameraPreviewActive -> "شغّل الكاميرا المرئية لفحص توفر النموذجين. لن يُقفل الجهاز تلقائيًا."
                             !facePipelineReady -> "المعاينة فقط. يلزم تحميل نسختين موثّقتين من YuNet وSFace لتفعيل الالتقاط."
-                            else -> "التحليل محلي عند الضغط فقط. لا تُحفظ الصور ولن يُقفل الجهاز تلقائيًا."
+                            else -> "التحليل محلي بطلبك. لا تُحفظ الصور ولن يُقفل الجهاز تلقائيًا."
                         }, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button(enrollOwnerFace, Modifier.weight(1f), enabled = facePipelineReady && !capturing && !enrolled) { Text("تسجيل المالك") }
                         OutlinedButton(verifyOwnerFace, Modifier.weight(1f), enabled = facePipelineReady && !capturing && enrolled) { Text("فحص الهوية") }
+                    }
+                    if (BuildConfig.DEBUG && enrolled && facePipelineReady) {
+                        OutlinedButton(toggleCalibration, Modifier.fillMaxWidth(), enabled = !capturing || calibrating) {
+                            Text(if (calibrating) "إيقاف اختبار الحضور" else "اختبار الحضور لدقيقة دون قفل")
+                        }
+                        if (report != null) CalibrationSummary(report)
                     }
                     if (state.cameraPreviewActive) CameraPreview(
                         modifier = Modifier.fillMaxWidth().height(220.dp),
@@ -376,10 +468,28 @@ private fun CovenantScreen(
                 }
             }
         }
+        if (BuildConfig.DEBUG && !state.cameraPreviewActive) item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("نماذج الوجه المحلية", style = MaterialTheme.typography.titleMedium)
+                Text("للاختبار فقط. اختر معًا ملفَي ONNX المصرّح لك باستخدامهما، YuNet 2023mar وSFace 2021dec. يُحفظان على هذا الجهاز فقط.")
+                OutlinedButton(importPair, Modifier.fillMaxWidth(), enabled = !importing) { Text("استيراد YuNet وSFace") }
+                if (modelFeedback.isNotBlank()) Text(modelFeedback)
+            }
+        }
         item { Text("السجل الأخير", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
         items(state.events) { event -> Text(event, style = MaterialTheme.typography.bodySmall) }
         item { PhoneBridgeSetup(phoneBridge, onScanStarted = stopCamera) }
     }
+}
+
+@Composable
+private fun CalibrationSummary(report: CalibrationReport) {
+    fun elapsed(ms: Long?) = ms?.let { "$it مللي ثانية" } ?: "لم يحدث"
+    Text("المالك "+report.owners+"  •  غير المالك "+report.others+"  •  غير محسوم "+report.unknown)
+    Text("آخر تشابه "+(report.lastScore?.let { "%.3f".format(it) } ?: "—")+"  •  العتبة "+FaceIdentityStore.OWNER_THRESHOLD)
+    Text("أول تطابق من بدء الاختبار "+elapsed(report.firstOwnerMs))
+    Text("متوسط معالجة الإطار "+elapsed(report.meanMs)+"، والأطول "+elapsed(report.maxMs))
+    Text("توصية القفل التجريبية "+elapsed(report.recommendedMs))
 }
 
 @Composable

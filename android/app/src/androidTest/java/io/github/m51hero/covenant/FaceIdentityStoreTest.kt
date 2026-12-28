@@ -92,6 +92,7 @@ class FaceIdentityStoreTest {
             compose.onNodeWithText("شغّل الكاميرا المرئية لفحص توفر النموذجين. لن يُقفل الجهاز تلقائيًا.")
                 .performScrollTo()
                 .assertIsDisplayed()
+            compose.onNodeWithText("استيراد YuNet وSFace").performScrollTo().assertIsDisplayed()
         }
         assertFalse(store.hasOwnerTemplate())
     }
