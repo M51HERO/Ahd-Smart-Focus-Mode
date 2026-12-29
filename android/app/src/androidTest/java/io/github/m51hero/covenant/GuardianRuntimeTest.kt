@@ -7,6 +7,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -39,6 +41,7 @@ class GuardianRuntimeTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     private val context get() = instrumentation.targetContext
     private val prefs get() = context.getSharedPreferences(MainActivity.STATE_PREFS, Context.MODE_PRIVATE)
+    private val displayPrefs get() = context.getSharedPreferences(MainActivity.DISPLAY_PREFS, Context.MODE_PRIVATE)
     private val notifications get() = context.getSystemService(NotificationManager::class.java)
 
     @Before
@@ -47,11 +50,13 @@ class GuardianRuntimeTest {
             instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
         }
         stopServiceAndReset()
+        assertTrue(displayPrefs.edit().clear().commit())
     }
 
     @After
     fun cleanUpAppState() {
         stopServiceAndReset()
+        assertTrue(displayPrefs.edit().clear().commit())
     }
 
     @Test
@@ -82,6 +87,28 @@ class GuardianRuntimeTest {
                 assertEquals(heartbeat, prefs.getLong(MainActivity.KEY_HEARTBEAT, 0L))
             }
             compose.onNodeWithText(heartbeatText).assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun tabsAndDisplayPreferencesSurviveRecreation() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            compose.onNodeWithTag("tab_guard").assertIsSelected()
+            compose.onNodeWithTag("tab_plan").performClick().assertIsSelected()
+            compose.onNodeWithText("خطة اليوم").assertIsDisplayed()
+            compose.onNodeWithTag("tab_history").performClick().assertIsSelected()
+            compose.onNodeWithText("أحداث الحراسة").assertIsDisplayed()
+            compose.onNodeWithTag("tab_settings").performClick().assertIsSelected()
+            compose.onNodeWithText("English").performScrollTo().performClick()
+            compose.onNodeWithText("Dark").performScrollTo().performClick().assertIsSelected()
+            scenario.recreate()
+            compose.onNodeWithTag("tab_settings").assertIsSelected()
+            compose.onNodeWithText("English").assertIsSelected()
+            compose.onNodeWithText("Dark").performScrollTo().assertIsSelected()
+            compose.onNodeWithTag("tab_guard").performClick()
+            compose.onNodeWithText("The Covenant").assertIsDisplayed()
+            assertEquals("ENGLISH", displayPrefs.getString("language", null))
+            assertEquals("DARK", displayPrefs.getString("appearance", null))
         }
     }
 

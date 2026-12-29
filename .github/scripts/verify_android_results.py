@@ -7,6 +7,7 @@ REQUIRED_TESTS_BY_CLASS = {
     "io.github.m51hero.covenant.GuardianRuntimeTest": {
         "guardianButtonsStartAndIntentionallyStopTheForegroundService",
         "mainActivityLaunchesWithAnAttachedContext",
+        "tabsAndDisplayPreferencesSurviveRecreation",
         "mainActivityRecreatesAndLoadsPersistedHeartbeat",
         "cancelledPermissionResultDoesNotStartGuardian",
         "cancelledCameraPermissionDoesNotActivateVisiblePreview",
@@ -39,6 +40,7 @@ REQUIRED_TESTS_BY_CLASS = {
     },
     "io.github.m51hero.covenant.PhoneBridgeStoreTest": {
         "hoursPersistAndOnlyLoseCoverageAfterFullDelay",
+        "planStatusUsesOnlyTodaysStoredCommitment",
         "rebootAndWallJumpRestartPendingRelaxations",
         "exceptionBookingsRespectDelayQuotaAndLocalMidnight",
         "upgradeRetainsFrozenPlanZoneSequenceAndAcknowledgement",

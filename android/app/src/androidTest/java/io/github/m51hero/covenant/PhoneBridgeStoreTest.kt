@@ -127,6 +127,20 @@ class PhoneBridgeStoreTest {
         assertEquals(PendingBridgeAck(hash, 10uL), store.pendingAck(pair))
     }
 
+    @Test fun planStatusUsesOnlyTodaysStoredCommitment() {
+        assertNull(store.status(now).planDay)
+        store.requestZone(zone, now)
+        assertNull(store.status(now).planDay)
+        val pair = ByteArray(16)
+        val initial = requireNotNull(store.request(now))
+        assertEquals(hash, store.apply(initial, reply(pair, 10, 1), now).acknowledgeHash)
+        reopen()
+        assertEquals(now.date(zone), store.status(now).planDay)
+        val midnight = now.date(zone).plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        assertNotNull(store.status(now.advance(midnight - now.wallMs - 1)).planDay)
+        assertNull(store.status(now.advance(midnight - now.wallMs)).planDay)
+    }
+
     @Test fun persistsSequenceNonceAndFrozenCommitmentAcrossReopenAndRepair() {
         store.requestZone(zone, now)
         val pair = ByteArray(16)

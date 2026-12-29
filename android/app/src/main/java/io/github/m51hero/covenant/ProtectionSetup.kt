@@ -32,6 +32,7 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun ProtectionSetup(runtime: PhoneBridgeRuntime) {
+    val language = LocalCovenantLanguage.current
     val status by runtime.status.collectAsState()
     val schedule = status.guard.schedule
     val scope = rememberCoroutineScope()
@@ -57,71 +58,71 @@ internal fun ProtectionSetup(runtime: PhoneBridgeRuntime) {
     }
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("ساعات الحماية والاستثناءات", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Text("ينظّم الجدول اختبار الحضور المرئي فقط. لن يشغّل الكاميرا أو يقفل الهاتف تلقائيًا.")
+            Text(language.text("ساعات الحماية والاستثناءات", "Protection hours and exceptions"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(language.text("ينظّم الجدول اختبار الحضور المرئي فقط. لن يشغّل الكاميرا أو يقفل الهاتف تلقائيًا.", "The schedule applies to the visible presence test. It does not start the camera or lock the phone automatically."))
             if (status.code == BridgeSyncCode.STORAGE_FAILED) {
-                Text("تعذّر الوصول إلى الإعدادات. أعد المحاولة.")
+                Text(language.text("تعذّر الوصول إلى الإعدادات. أعد المحاولة.", "Could not read the settings. Try again."))
                 return@Column
             }
             val zone = status.guard.zoneId?.let(ZoneId::of)
             if (zone == null) {
-                Text("احفظ المنطقة الزمنية في قسم الاقتران أولًا. لا يلزم ربط الحاسوب لضبط الجدول.")
+                Text(language.text("احفظ المنطقة الزمنية في قسم الاقتران أولًا. لا يلزم ربط الحاسوب لضبط الجدول.", "Save your time zone in Pairing first. You can set the schedule without pairing."))
                 return@Column
             }
-            val dateTime = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm").withZone(zone)
+            val dateTime = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm").withLocale(language.locale).withZone(zone)
             val today = now.atZone(zone).toLocalDate()
             val tomorrow = today.plusDays(1)
             val proposed = schedule.pendingHours ?: schedule.hours
             var start by rememberSaveable(proposed) { mutableStateOf(proposed?.let { ProtectionHours.format(it.start) } ?: "") }
             var end by rememberSaveable(proposed) { mutableStateOf(proposed?.let { ProtectionHours.format(it.end) } ?: "") }
             Text(zone.id + " · " + dateTime.format(now))
-            Text("الجدول الحالي: " + (schedule.hours?.label() ?: "غير مفعّل"))
-            if (today in schedule.exceptions) Text("اليوم مستثنى حتى منتصف الليل.")
-            else if (schedule.protects(now, zone)) Text("أنت الآن ضمن ساعات الحماية.")
+            Text(language.text("الجدول الحالي: ", "Current schedule: ") + (schedule.hours?.label(language == CovenantLanguage.ARABIC) ?: language.text("غير مفعّل", "Off")))
+            if (today in schedule.exceptions) Text(language.text("اليوم مستثنى حتى منتصف الليل.", "Today is exempt until midnight."))
+            else if (schedule.protects(now, zone)) Text(language.text("أنت الآن ضمن ساعات الحماية.", "You are within protection hours."))
             schedule.hoursDue?.let { due ->
-                val label = if (schedule.disabling) "تعطيل الجدول" else schedule.pendingHours?.label().orEmpty()
-                Text("تغيير معلّق: " + label + "، اعتبارًا من " + dateTime.format(Instant.ofEpochMilli(due)))
-                OutlinedButton({ submit { runtime.cancelSetting(hours = true) } }, enabled = !busy) { Text("إلغاء تغيير الساعات") }
+                val label = if (schedule.disabling) language.text("تعطيل الجدول", "Disable the schedule") else schedule.pendingHours?.label(language == CovenantLanguage.ARABIC).orEmpty()
+                Text(language.text("تغيير معلّق: ", "Pending change: ") + label + language.text("، اعتبارًا من ", ", effective ") + dateTime.format(Instant.ofEpochMilli(due)))
+                OutlinedButton({ submit { runtime.cancelSetting(hours = true) } }, enabled = !busy) { Text(language.text("إلغاء تغيير الساعات", "Cancel hours change")) }
             }
-            Text("استخدم صيغة 24 ساعة مثل ٠٨:٣٠. تساوي الوقتين يعني طوال اليوم. تقصير الساعات أو التعطيل ينتظر 12 ساعة.")
+            Text(language.text("استخدم صيغة 24 ساعة مثل ٠٨:٣٠. تساوي الوقتين يعني طوال اليوم. تقصير الساعات أو التعطيل ينتظر 12 ساعة.", "Use 24-hour time, for example 08:30. Equal times cover the full day. Shortening or disabling the schedule takes 12 hours."))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(start, { start = it.take(5); invalidTime = false }, Modifier.weight(1f),
-                    label = { Text("البداية") }, enabled = !busy, singleLine = true, isError = invalidTime)
+                    label = { Text(language.text("البداية", "Start")) }, enabled = !busy, singleLine = true, isError = invalidTime)
                 OutlinedTextField(end, { end = it.take(5); invalidTime = false }, Modifier.weight(1f),
-                    label = { Text("النهاية") }, enabled = !busy, singleLine = true, isError = invalidTime)
+                    label = { Text(language.text("النهاية", "End")) }, enabled = !busy, singleLine = true, isError = invalidTime)
             }
-            if (invalidTime) Text("أدخل وقتين صالحين بين 00:00 و23:59.", color = MaterialTheme.colorScheme.error)
+            if (invalidTime) Text(language.text("أدخل وقتين صالحين بين 00:00 و23:59.", "Enter two valid times between 00:00 and 23:59."), color = MaterialTheme.colorScheme.error)
             Button({
                 val hours = runCatching { ProtectionHours(ProtectionHours.parse(start), ProtectionHours.parse(end)) }.getOrNull()
                 invalidTime = hours == null
                 if (hours != null) submit { runtime.changeHours(hours) }
-            }, enabled = !busy) { Text("حفظ ساعات الحماية") }
+            }, enabled = !busy) { Text(language.text("حفظ ساعات الحماية", "Save protection hours")) }
             if (schedule.hours != null && !schedule.disabling) {
-                OutlinedButton({ submit { runtime.changeHours(null) } }, enabled = !busy) { Text("طلب تعطيل الجدول بعد 12 ساعة") }
+                OutlinedButton({ submit { runtime.changeHours(null) } }, enabled = !busy) { Text(language.text("طلب تعطيل الجدول بعد 12 ساعة", "Disable schedule after 12 hours")) }
             }
-            Text("أيام الاستثناء", style = MaterialTheme.typography.titleMedium)
+            Text(language.text("أيام الاستثناء", "Exception days"), style = MaterialTheme.typography.titleMedium)
             val month = YearMonth.from(tomorrow)
             val used = schedule.exceptions.count { YearMonth.from(it) == month }
-            Text("الحصة الشهرية الحالية: "+schedule.quota+" من 5. المحجوز لشهر "+month+": "+used)
-            Text("تُطبّق زيادة الحصة بعد 12 ساعة، ويُطبّق خفضها فورًا. يُحجز الغد قبل بدايته بـ12 ساعة على الأقل.")
+            Text(language.text("الحصة الشهرية الحالية: ", "Current monthly allowance: ")+schedule.quota+language.text(" من 5. المحجوز لشهر ", " of 5. Booked for ")+month+": "+used)
+            Text(language.text("تُطبّق زيادة الحصة بعد 12 ساعة، ويُطبّق خفضها فورًا. يُحجز الغد قبل بدايته بـ12 ساعة على الأقل.", "Increases take effect after 12 hours. Decreases take effect immediately. Book tomorrow at least 12 hours before it starts."))
             schedule.quotaDue?.let { due ->
-                Text("الحصة المعلّقة: "+schedule.pendingQuota+"، اعتبارًا من "+dateTime.format(Instant.ofEpochMilli(due)))
-                OutlinedButton({ submit { runtime.cancelSetting(hours = false) } }, enabled = !busy) { Text("إلغاء زيادة الحصة") }
+                Text(language.text("الحصة المعلّقة: ", "Pending allowance: ")+schedule.pendingQuota+language.text("، اعتبارًا من ", ", effective ")+dateTime.format(Instant.ofEpochMilli(due)))
+                OutlinedButton({ submit { runtime.cancelSetting(hours = false) } }, enabled = !busy) { Text(language.text("إلغاء زيادة الحصة", "Cancel allowance increase")) }
             }
             val proposedQuota = schedule.pendingQuota ?: schedule.quota
             var quota by rememberSaveable(proposedQuota) { mutableStateOf(proposedQuota) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton({ quota-- }, enabled = !busy && quota > 0) { Text("إنقاص") }
-                OutlinedButton({ quota++ }, enabled = !busy && quota < ProtectionSchedule.MAX_QUOTA) { Text("زيادة") }
+                OutlinedButton({ quota-- }, enabled = !busy && quota > 0) { Text(language.text("إنقاص", "Decrease")) }
+                OutlinedButton({ quota++ }, enabled = !busy && quota < ProtectionSchedule.MAX_QUOTA) { Text(language.text("زيادة", "Increase")) }
             }
-            Button({ submit { runtime.changeQuota(quota) } }, enabled = !busy && quota != proposedQuota) { Text("حفظ الحصة ($quota)") }
-            if (tomorrow in schedule.exceptions) Text("حُجز الغد يوم استثناء: $tomorrow")
+            Button({ submit { runtime.changeQuota(quota) } }, enabled = !busy && quota != proposedQuota) { Text(language.text("حفظ الحصة ($quota)", "Save allowance ($quota)")) }
+            if (tomorrow in schedule.exceptions) Text(language.text("حُجز الغد يوم استثناء: $tomorrow", "Tomorrow was booked as an exception: $tomorrow"))
             else Button({ submit { runtime.bookTomorrow() } }, enabled = !busy && schedule.canBookTomorrow(now, zone)) {
-                Text("استثناء الغد $tomorrow")
+                Text(language.text("استثناء الغد $tomorrow", "Book tomorrow as an exception ($tomorrow)"))
             }
             when (status.events.firstOrNull()) {
-                "quota_rejected", "hours_rejected" -> Text("تعذّر التحقق من توقيت التغيير. بقيت الإعدادات كما هي.")
-                "exception_rejected" -> Text("لم يُحجز الغد. تحقّق من التوقيت والحصة المتاحة.")
+                "quota_rejected", "hours_rejected" -> Text(language.text("تعذّر التحقق من توقيت التغيير. بقيت الإعدادات كما هي.", "Could not verify the timing of the change. The settings are unchanged."))
+                "exception_rejected" -> Text(language.text("لم يُحجز الغد. تحقّق من التوقيت والحصة المتاحة.", "Tomorrow was not booked. Check the timing and remaining allowance."))
             }
         }
     }

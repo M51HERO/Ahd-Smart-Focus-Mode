@@ -15,8 +15,13 @@ internal data class ProtectionHours(val start: Int, val end: Int) {
     }
 
     fun removesCoverage(previous: ProtectionHours) = (0..1439).any { previous.contains(it) && !contains(it) }
-    fun label() = if (start == end) "طوال اليوم" else "من "+format(start)+" إلى "+format(end) +
-        if (end < start) " من اليوم التالي" else ""
+    fun label(arabic: Boolean = true): String {
+        if (start == end) return if (arabic) "طوال اليوم" else "All day"
+        val from = format(start)
+        val to = format(end)
+        return if (arabic) "من $from إلى $to" + if (end < start) " من اليوم التالي" else ""
+        else "$from to $to" + if (end < start) " the next day" else ""
+    }
 
     companion object {
         fun format(minute: Int) = LocalTime.ofSecondOfDay(minute * 60L).toString()

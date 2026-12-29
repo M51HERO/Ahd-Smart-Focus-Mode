@@ -75,7 +75,10 @@ internal class PhoneBridgeStore(context: Context, databaseName: String = "phone_
 
     fun status(clock: BridgeClock): BridgeGuardStatus = write { db ->
         val state = maintainClock(db, clock)
-        BridgeGuardStatus(state.zone?.id, state.pendingZone?.id, state.expiry, schedule(db))
+        val planDay = state.zone?.let { zone ->
+            clock.date(zone).takeIf { day -> commitmentZone(db, day) == zone.id }
+        }
+        BridgeGuardStatus(state.zone?.id, state.pendingZone?.id, state.expiry, schedule(db), planDay)
     }
 
     fun changeHours(hours: ProtectionHours?, clock: BridgeClock) = write { db ->
@@ -336,6 +339,7 @@ internal class PhoneBridgeStore(context: Context, databaseName: String = "phone_
 internal data class BridgeGuardStatus(
     val zoneId: String?, val pendingZoneId: String?, val expiry: Long?,
     val schedule: ProtectionSchedule = ProtectionSchedule(),
+    val planDay: LocalDate? = null,
 ) {
     fun protects(wallMs: Long): Boolean = zoneId?.let {
         schedule.protects(Instant.ofEpochMilli(wallMs), ZoneId.of(it))

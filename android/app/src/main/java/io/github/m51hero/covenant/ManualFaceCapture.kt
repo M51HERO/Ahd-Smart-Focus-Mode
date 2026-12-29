@@ -7,7 +7,7 @@ import android.os.SystemClock
 import androidx.camera.core.ImageProxy
 import java.util.concurrent.Executors
 
-private const val TRIAL_STOPPED = "توقف الاختبار بسبب الجدول أو الإعفاء أو تغيّر حالة الجهاز"
+internal enum class TrialStop { INELIGIBLE, ENDED, ANALYSIS_FAILED }
 
 /** One manual click or one bounded trial at a time. Cancellation invalidates in-flight work. */
 internal class ManualFaceCapture {
@@ -19,7 +19,7 @@ internal class ManualFaceCapture {
         val store: FaceIdentityStore,
         val allowed: () -> Boolean,
         val update: (CalibrationReport) -> Unit,
-        val stopped: (String) -> Unit,
+        val stopped: (TrialStop) -> Unit,
     ) {
         val calibration = FaceCalibration(SystemClock.elapsedRealtime())
         var skipBufferedFrame = true
@@ -48,16 +48,16 @@ internal class ManualFaceCapture {
 
     fun calibrate(
         store: FaceIdentityStore, allowed: () -> Boolean,
-        update: (CalibrationReport) -> Unit, stopped: (String) -> Unit,
+        update: (CalibrationReport) -> Unit, stopped: (TrialStop) -> Unit,
     ) {
         check(BuildConfig.DEBUG && !closed && active == null && pipeline.isReady)
         val token = Trial(store, allowed, update, stopped)
         active = token
         trial = token
-        main.postDelayed({ endTrial(token, "انتهت دقيقة الاختبار") }, token, FaceCalibration.DURATION_MS)
+        main.postDelayed({ endTrial(token, TrialStop.ENDED) }, token, FaceCalibration.DURATION_MS)
     }
 
-    private fun endTrial(token: Trial, reason: String) {
+    private fun endTrial(token: Trial, reason: TrialStop) {
         if (active !== token) return
         cancel()
         token.stopped(reason)
@@ -67,7 +67,7 @@ internal class ManualFaceCapture {
         val begin = SystemClock.elapsedRealtime()
         if (!token.allowed()) {
             image.close()
-            main.post { endTrial(token, TRIAL_STOPPED) }
+            main.post { endTrial(token, TrialStop.INELIGIBLE) }
             return
         }
         if (token.skipBufferedFrame) {
@@ -81,13 +81,13 @@ internal class ManualFaceCapture {
             try {
                 if (trial !== token) return
                 if (!token.allowed()) {
-                    main.post { endTrial(token, TRIAL_STOPPED) }
+                    main.post { endTrial(token, TrialStop.INELIGIBLE) }
                     return
                 }
                 pipeline.verifyFrame(frame, token.store::verifyOwner)
             } finally { frame.rgb.fill(0) }
         }.getOrElse {
-            main.post { endTrial(token, "توقف الاختبار لتعذّر تحليل الإطار") }
+            main.post { endTrial(token, TrialStop.ANALYSIS_FAILED) }
             return
         }
         if (trial !== token) return
@@ -96,7 +96,7 @@ internal class ManualFaceCapture {
         main.post {
             if (active === token) {
                 if (report != null && token.allowed()) token.update(report)
-                else endTrial(token, TRIAL_STOPPED)
+                else endTrial(token, TrialStop.INELIGIBLE)
             }
         }
     }

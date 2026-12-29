@@ -5,6 +5,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
@@ -96,6 +98,7 @@ class FaceIdentityStoreTest {
             compose.onNodeWithText("شغّل الكاميرا المرئية لفحص توفر النموذجين. لن يُقفل الجهاز تلقائيًا.")
                 .performScrollTo()
                 .assertIsDisplayed()
+            compose.onNodeWithTag("tab_settings").performClick()
             screen.performScrollToNode(hasText("استيراد YuNet وSFace"))
             compose.onNodeWithText("استيراد YuNet وSFace").performScrollTo().assertIsDisplayed()
         }

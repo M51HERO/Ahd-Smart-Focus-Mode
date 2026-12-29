@@ -58,6 +58,7 @@ internal fun PhoneBridgeSetup(
     runtime: PhoneBridgeRuntime,
     onScanStarted: () -> Unit,
 ) {
+    val language = LocalCovenantLanguage.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val status by runtime.status.collectAsState()
@@ -69,43 +70,43 @@ internal fun PhoneBridgeSetup(
         if (granted) {
             onScanStarted()
             scanning = true
-        } else feedback = "اسمح بالكاميرا لمسح رمز الاقتران."
+        } else feedback = language.text("اسمح بالكاميرا لمسح رمز الاقتران.", "Allow camera access to scan the pairing code.")
     }
     LaunchedEffect(runtime) { runtime.refresh() }
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("الاقتران مع الحاسوب", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Text(status.endpoint ?: "لم يقترن هذا الهاتف بحاسوب بعد")
-            Text(status.code.arabic())
+            Text(language.text("الاقتران مع الحاسوب", "Computer pairing"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(status.endpoint ?: language.text("لم يقترن هذا الهاتف بحاسوب بعد", "This phone has not paired with a computer yet."))
+            Text(status.code.message(language))
             val zone = status.guard.zoneId?.let(ZoneId::of)
-            if (zone != null) Text("المنطقة الزمنية المختارة: "+zone.id)
+            if (zone != null) Text(language.text("المنطقة الزمنية المختارة: ", "Selected time zone: ")+zone.id)
             status.guard.pendingZoneId?.let {
-                Text("تغيير مجدول إلى $it. يطبّق بعد 12 ساعة مع الحفاظ على بيان اليوم.")
+                Text(language.text("تغيير مجدول إلى $it. يطبّق بعد 12 ساعة مع الحفاظ على بيان اليوم.", "Change to $it scheduled. It takes effect after 12 hours and preserves today's manifest."))
                 OutlinedButton(onClick = { scope.launch { runtime.cancelZoneChange() } }, enabled = !busy) {
-                    Text("إلغاء تغيير المنطقة")
+                    Text(language.text("إلغاء تغيير المنطقة", "Cancel time zone change"))
                 }
             }
             val expiry = status.guard.expiry
             if (zone != null && expiry != null) {
                 val until = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM)
-                    .withZone(zone).format(Instant.ofEpochMilli(expiry))
-                Text("إعفاء مسجّل حتى $until")
+                    .withLocale(language.locale).withZone(zone).format(Instant.ofEpochMilli(expiry))
+                Text(language.text("إعفاء مسجّل حتى $until", "Exemption recorded until $until"))
             }
             OutlinedTextField(
                 value = zoneInput, onValueChange = { zoneInput = it.take(128) },
-                label = { Text("منطقة IANA مثل Asia/Damascus") }, modifier = Modifier.fillMaxWidth(),
+                label = { Text(language.text("منطقة IANA مثل Asia/Damascus", "IANA time zone, such as Asia/Damascus")) }, modifier = Modifier.fillMaxWidth(),
                 singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
                 enabled = !busy,
             )
             OutlinedButton(onClick = {
                 val zoneId = runCatching { ZoneId.of(zoneInput.trim()) }.getOrNull()
                 if (zoneId == null || (zoneId.id !in ZoneId.getAvailableZoneIds() && zoneId.id != "UTC")) {
-                    feedback = "أدخل معرّف منطقة IANA صالحًا."
+                    feedback = language.text("أدخل معرّف منطقة IANA صالحًا.", "Enter a valid IANA time zone.")
                 } else scope.launch {
                     feedback = null
                     runtime.selectZone(zoneId)
                 }
-            }, enabled = !busy) { Text("حفظ المنطقة الزمنية") }
+            }, enabled = !busy) { Text(language.text("حفظ المنطقة الزمنية", "Save time zone")) }
             if (scanning) {
                 BridgeQrScanner(
                     modifier = Modifier.fillMaxWidth().height(220.dp),
@@ -116,8 +117,8 @@ internal fun PhoneBridgeSetup(
                             try {
                                 val result = runtime.pair(raw)
                                 feedback = if (result == BridgeSyncCode.CONNECTED || result == BridgeSyncCode.SELECT_ZONE) {
-                                    "تأكّد الاقتران. يمكنك طلب المزامنة الآن."
-                                } else result.arabic()
+                                    language.text("تأكّد الاقتران. يمكنك طلب المزامنة الآن.", "Pairing confirmed. You can sync now.")
+                                } else result.message(language)
                             } finally {
                                 busy = false
                             }
@@ -125,10 +126,10 @@ internal fun PhoneBridgeSetup(
                     },
                     onError = {
                         scanning = false
-                        feedback = "تعذّر فتح الكاميرا لمسح رمز الاقتران."
+                        feedback = language.text("تعذّر فتح الكاميرا لمسح رمز الاقتران.", "Could not open the camera to scan the pairing code.")
                     },
                 )
-                OutlinedButton(onClick = { scanning = false }) { Text("إلغاء المسح") }
+                OutlinedButton(onClick = { scanning = false }) { Text(language.text("إلغاء المسح", "Cancel scan")) }
             } else {
                 Button(onClick = {
                     feedback = null
@@ -136,7 +137,7 @@ internal fun PhoneBridgeSetup(
                         onScanStarted()
                         scanning = true
                     } else cameraRequest.launch(Manifest.permission.CAMERA)
-                }, enabled = !busy) { Text(if (status.paired) "مسح رمز لإعادة الاقتران" else "مسح رمز الاقتران") }
+                }, enabled = !busy) { Text(if (status.paired) language.text("مسح رمز لإعادة الاقتران", "Scan a code to pair again") else language.text("مسح رمز الاقتران", "Scan pairing code")) }
             }
             OutlinedButton(onClick = {
                 feedback = null
@@ -144,53 +145,54 @@ internal fun PhoneBridgeSetup(
                 scope.launch {
                     try { runtime.poll() } finally { busy = false }
                 }
-            }, enabled = status.paired && zone != null && !busy && !scanning) { Text("مزامنة الآن") }
+            }, enabled = status.paired && zone != null && !busy && !scanning) { Text(language.text("مزامنة الآن", "Sync now")) }
             feedback?.let { Text(it) }
-            if (busy) Text("جارٍ الاتصال بالحاسوب…")
-            status.events.take(3).mapNotNull(::bridgeEventText).forEach {
+            if (busy) Text(language.text("جارٍ الاتصال بالحاسوب…", "Contacting your computer…"))
+            status.events.take(3).mapNotNull { bridgeEventText(it, language) }.forEach {
                 Text(it, style = MaterialTheme.typography.bodySmall)
             }
         }
     }
 }
 
-private fun BridgeSyncCode.arabic() = when (this) {
-    BridgeSyncCode.UNPAIRED -> "امسح رمز الاقتران المعروض على Windows."
-    BridgeSyncCode.SELECT_ZONE -> "اختر منطقة زمنية أولًا."
-    BridgeSyncCode.CONNECTED -> "تم حفظ بيانات الاقتران."
-    BridgeSyncCode.MANIFEST_RECEIVED -> "تم حفظ بيان اليوم والتحقق منه."
-    BridgeSyncCode.MANIFEST_MISSING -> "لا يوجد بيان لليوم. تظل الحراسة دون إعفاء جديد."
-    BridgeSyncCode.EXEMPT -> "تم التحقق من إنجاز جميع المهام المطلوبة."
-    BridgeSyncCode.CLOCK_INCONSISTENT -> "الساعة غير متسقة. افحص توقيت الهاتف والحاسوب."
-    BridgeSyncCode.MANIFEST_MISMATCH -> "رد الحاسوب لا يطابق بيان اليوم المجمّد."
-    BridgeSyncCode.PEER_REJECTED -> "تعذّر التحقق من الرد أو رمز الاقتران."
-    BridgeSyncCode.CONNECTION_FAILED -> "تعذّر الاتصال بالحاسوب. افحص الشبكة والرمز أو أعد الاقتران."
-    BridgeSyncCode.STORAGE_FAILED -> "تعذّر حفظ حالة المزامنة. لم يُفعّل إعفاء جديد."
-    BridgeSyncCode.ACK_PENDING -> "حُفظت حالة اليوم. ستُعاد محاولة إرسال الإقرار عند المزامنة التالية."
+internal fun BridgeSyncCode.message(language: CovenantLanguage) = when (this) {
+    BridgeSyncCode.UNPAIRED -> language.text("امسح رمز الاقتران المعروض على Windows.", "Scan the pairing code shown on Windows.")
+    BridgeSyncCode.SELECT_ZONE -> language.text("اختر منطقة زمنية أولًا.", "Select a time zone first.")
+    BridgeSyncCode.CONNECTED -> language.text("تم حفظ بيانات الاقتران.", "Pairing details saved.")
+    BridgeSyncCode.MANIFEST_RECEIVED -> language.text("تم حفظ بيان اليوم والتحقق منه.", "Today's plan manifest was saved and verified.")
+    BridgeSyncCode.MANIFEST_MISSING -> language.text("لا يوجد بيان لليوم. تظل الحراسة دون إعفاء جديد.", "There is no manifest for today. No new exemption was granted.")
+    BridgeSyncCode.EXEMPT -> language.text("تم التحقق من إنجاز جميع المهام المطلوبة.", "All required tasks were verified as complete.")
+    BridgeSyncCode.CLOCK_INCONSISTENT -> language.text("الساعة غير متسقة. افحص توقيت الهاتف والحاسوب.", "The clocks disagree. Check the time on the phone and computer.")
+    BridgeSyncCode.MANIFEST_MISMATCH -> language.text("رد الحاسوب لا يطابق بيان اليوم المجمّد.", "The response does not match today's frozen manifest.")
+    BridgeSyncCode.PEER_REJECTED -> language.text("تعذّر التحقق من الرد أو رمز الاقتران.", "Could not verify the response or pairing code.")
+    BridgeSyncCode.CONNECTION_FAILED -> language.text("تعذّر الاتصال بالحاسوب. افحص الشبكة والرمز أو أعد الاقتران.", "Could not connect. Check the network and pairing code, or pair again.")
+    BridgeSyncCode.STORAGE_FAILED -> language.text("تعذّر حفظ حالة المزامنة. لم يُفعّل إعفاء جديد.", "Could not save sync state. No new exemption was granted.")
+    BridgeSyncCode.ACK_PENDING -> language.text("حُفظت حالة اليوم. ستُعاد محاولة إرسال الإقرار عند المزامنة التالية.", "Today's state was saved. The acknowledgement will be retried on the next sync.")
 }
 
-private fun bridgeEventText(kind: String) = when (kind) {
-    "bridge_zone_selected" -> "حُفظت المنطقة الزمنية الأولى."
-    "bridge_zone_change_scheduled" -> "جُدول تغيير المنطقة الزمنية."
-    "bridge_zone_change_cancelled" -> "أُلغي تغيير المنطقة المجدول."
-    "bridge_zone_change_applied" -> "طُبّق تغيير المنطقة المجدول."
-    "bridge_system_timezone_changed" -> "تغيّرت منطقة النظام وأُلغي أي إعفاء نشط."
-    "bridge_clock_jump", "bridge_clock_inconsistent" -> "سُجل اختلاف في الساعة."
-    "bridge_reboot" -> "أُعيد تشغيل الهاتف وأُلغي أي إعفاء نشط."
-    "bridge_exemption_granted" -> "سُجل منح إعفاء لهذا اليوم."
-    "bridge_exemption_expired" -> "انتهى الإعفاء مع نهاية اليوم."
-    "bridge_manifest_missing" -> "لا يوجد بيان حاسوب لهذا اليوم."
-    "bridge_manifest_mismatch" -> "رد الحاسوب لا يطابق بيان اليوم المجمّد."
+internal fun bridgeEventText(kind: String, language: CovenantLanguage) = when (kind) {
+    "bridge_zone_selected" -> language.text("حُفظت المنطقة الزمنية الأولى.", "The initial time zone was saved.")
+    "bridge_zone_change_scheduled" -> language.text("جُدول تغيير المنطقة الزمنية.", "A time zone change was scheduled.")
+    "bridge_zone_change_cancelled" -> language.text("أُلغي تغيير المنطقة المجدول.", "The scheduled time zone change was canceled.")
+    "bridge_zone_change_applied" -> language.text("طُبّق تغيير المنطقة المجدول.", "The scheduled time zone change took effect.")
+    "bridge_system_timezone_changed" -> language.text("تغيّرت منطقة النظام وأُلغي أي إعفاء نشط.", "The system time zone changed and any active exemption ended.")
+    "bridge_clock_jump", "bridge_clock_inconsistent" -> language.text("سُجل اختلاف في الساعة.", "A clock discrepancy was recorded.")
+    "bridge_reboot" -> language.text("أُعيد تشغيل الهاتف وأُلغي أي إعفاء نشط.", "The phone restarted and any active exemption ended.")
+    "bridge_exemption_granted" -> language.text("سُجل منح إعفاء لهذا اليوم.", "An exemption was granted for today.")
+    "bridge_exemption_expired" -> language.text("انتهى الإعفاء مع نهاية اليوم.", "The exemption expired at the end of the day.")
+    "bridge_manifest_missing" -> language.text("لا يوجد بيان حاسوب لهذا اليوم.", "No computer plan manifest for today.")
+    "bridge_manifest_mismatch" -> language.text("رد الحاسوب لا يطابق بيان اليوم المجمّد.", "The response does not match today's frozen manifest.")
     else -> null
 }
 
 @Composable
 private fun BridgeQrScanner(modifier: Modifier, onDecoded: (String) -> Unit, onError: () -> Unit) {
+    val language = LocalCovenantLanguage.current
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val decoded by rememberUpdatedState(onDecoded)
     val failed by rememberUpdatedState(onError)
-    val view = remember { PreviewView(context).apply { contentDescription = "ماسح رمز الاقتران" } }
+    val view = remember(language) { PreviewView(context).apply { contentDescription = language.text("ماسح رمز الاقتران", "Pairing code scanner") } }
     DisposableEffect(owner, view) {
         val closed = AtomicBoolean(false)
         val main = ContextCompat.getMainExecutor(context)
