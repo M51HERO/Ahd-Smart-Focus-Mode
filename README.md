@@ -2,7 +2,7 @@
 
 Smart Focus Mode — هاتف يحرس وحاسوب يدير المهام عبر الشبكة المحلية، دون حسابات أو خدمة سحابية للمنتج.
 
-المشروع قيد التطوير. نشر [CI #88](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/52024536587) في 2026-12-27 بالتوقيت المحلي حزمتي اختبار Android وWindows بعد نجاح الوظائف الست. يتضمن هذا البناء الاقتران عبر QR ومزامنة خطة اليوم وإقرار الهاتف. ما زال القبول على جهازين حقيقيين معلقًا. أُضيف مسار التسجيل والفحص اليدويين باستخدام YuNet للكشف وSFace للتعرّف. تعمل الكاميرا للمعاينة فقط في حزمة الاختبار لأن الأوزان غير مضمّنة. القفل التلقائي معطّل. راجع [سجل التحقق وحالة الإصدار](docs/VALIDATION_AND_RELEASE_STATUS.md).
+المشروع قيد التطوير. نشر [CI #91](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/52234200183) في 2026-12-28 UTC حزمتي اختبار Android وWindows بعد نجاح الوظائف الست. يتضمن هذا البناء الاقتران عبر QR ومزامنة خطة اليوم وإقرار الهاتف. ما زال القبول على جهازين حقيقيين معلقًا. أُضيف مسار التسجيل والفحص اليدويين باستخدام YuNet للكشف وSFace للتعرّف. تعمل الكاميرا للمعاينة فقط في حزمة الاختبار لأن الأوزان غير مضمّنة. القفل التلقائي معطّل. راجع [سجل التحقق وحالة الإصدار](docs/VALIDATION_AND_RELEASE_STATUS.md).
 
 - [خريطة المشروع ونطاقه ومعايير القبول](PROJECT_MAP.md)
 - [سجل القرارات](docs/DECISIONS.md)
@@ -34,4 +34,4 @@ Smart Focus Mode — هاتف يحرس وحاسوب يدير المهام عبر
 
 ## تنزيل الحزم التجريبية
 
-من [CI #88](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/52024536587)، نزّل [Covenant-android-test](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/52024536587/artifacts/17941419546) للحصول على Covenant-android.apk وملفي SHA256SUMS وBUILD-METADATA.txt، ونزّل [Covenant-windows-test](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/52024536587/artifacts/17942380900) للحصول على Covenant-windows.zip وملفي التحقق نفسيهما. تنتهي صلاحية الحزم في 2027-03-26 UTC. تحقّق من [بصمتي الأرشيفين](docs/VALIDATION_AND_RELEASE_STATUS.md) ومطابقة بيانات الحزمتين للالتزام `bedea8610f0165308798ce7294317eddcfee3993`. فك ZIP كاملًا ثم شغّل Covenant.exe. حزمة Android موقعة بمفتاح debug؛ كلا الملفين مخصصان للاختبار وليسا إصدارًا نهائيًا. يتطلب التنزيل الوصول إلى مستودع GitHub الخاص.
+من [CI #91](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/52234200183)، نزّل [Covenant-android-test](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/52234200183/artifacts/18026415490) للحصول على Covenant-android.apk وملفي SHA256SUMS وBUILD-METADATA.txt، ونزّل [Covenant-windows-test](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/52234200183/artifacts/18026171009) للحصول على Covenant-windows.zip وملفي التحقق نفسيهما. تنتهي صلاحية الحزم في 2027-03-28 UTC. تحقّق من [بصمتي الأرشيفين](docs/VALIDATION_AND_RELEASE_STATUS.md) ومطابقة بيانات الحزمتين للالتزام `1ecf65cf2ff9f1140815d89efe17a453a87d9cdf`. فك ZIP كاملًا ثم شغّل Covenant.exe. حزمة Android موقعة بمفتاح debug؛ كلا الملفين مخصصان للاختبار وليسا إصدارًا نهائيًا. يتطلب التنزيل الوصول إلى مستودع GitHub الخاص.

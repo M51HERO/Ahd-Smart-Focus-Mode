@@ -6,7 +6,6 @@ import android.os.Looper
 import android.os.SystemClock
 import androidx.camera.core.ImageProxy
 import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicReference
 
 private const val TRIAL_STOPPED = "توقف الاختبار بسبب الجدول أو الإعفاء أو تغيّر حالة الجهاز"
 
@@ -15,8 +14,7 @@ internal class ManualFaceCapture {
     val worker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private var pipeline: FaceCapturePipeline = UnavailableFaceCapturePipeline()
-    private class Request(var skipBufferedFrame: Boolean = true)
-    private val pending = AtomicReference<Request?>()
+    private val requests = ManualFrameRequests()
     private class Trial(
         val store: FaceIdentityStore,
         val allowed: () -> Boolean,
@@ -42,10 +40,9 @@ internal class ManualFaceCapture {
 
     fun request(onResult: (Result<FloatArray>) -> Unit) {
         check(!closed && active == null)
-        val token = Request()
+        val token = requests.start()
         active = token
         callback = onResult
-        pending.set(token)
         main.postDelayed({ finish(token, Result.failure(IllegalStateException("face_capture_timeout"))) }, token, 5000L)
     }
 
@@ -103,16 +100,17 @@ internal class ManualFaceCapture {
 
     fun analyze(image: ImageProxy) {
         trial?.let { return analyzeTrial(image, it) }
-        val token = pending.get()
-        // KEEP_ONLY_LATEST may already have a pre-click image queued. Wait for its successor.
-        if (token == null || token.skipBufferedFrame || !pending.compareAndSet(token, null)) {
-            token?.skipBufferedFrame = false
+        val token = requests.claimNextFrame()
+        if (token == null) {
             image.close()
             return
         }
         val result = runCatching {
             val frame = copyFrame(image)
-            try { pipeline.captureEmbedding(frame).getOrThrow() } finally { frame.rgb.fill(0) }
+            try {
+                if (!requests.isCurrent(token)) return
+                pipeline.captureEmbedding(frame).getOrThrow()
+            } finally { frame.rgb.fill(0) }
         }
         main.post { finish(token, result) }
     }
@@ -139,7 +137,7 @@ internal class ManualFaceCapture {
 
     fun cancel() {
         trial = null
-        pending.set(null)
+        requests.cancel()
         active?.let { main.removeCallbacksAndMessages(it) }
         active = null
         callback = null
