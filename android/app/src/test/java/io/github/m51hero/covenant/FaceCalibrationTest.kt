@@ -8,20 +8,32 @@ class FaceCalibrationTest {
     private val other = FaceVerification(FaceDecision.NOT_OWNER, 0.35f, "different")
     private val unknown = FaceVerification(FaceDecision.UNVERIFIABLE, reason = "invalid")
 
-    @Test fun trialRequiresUnlockedScreenAndNoActiveExemptionOrStorageFailure() {
-        assertTrue(canCalibrate(true, false, true, null, 999))
-        assertTrue(canCalibrate(true, false, true, 1000, 1000))
-        assertFalse(canCalibrate(true, false, true, 1000, 999))
-        assertFalse(canCalibrate(false, false, true, null, 999))
-        assertFalse(canCalibrate(true, true, true, null, 999))
-        assertFalse(canCalibrate(true, false, false, null, 999))
-    }
+    private fun FaceCalibration.record(begin: Long, end: Long, result: FaceVerification) =
+        checkNotNull(record(checkNotNull(beginSample(begin)), end, result, stillEligible = true))
 
     @Test fun trialRejectsBurstsAndStopsAfterOneMinute() {
         val trial = FaceCalibration(5000)
-        assertFalse(trial.sampleDue(4999))
-        assertEquals(300, (5000L..70_000L).count(trial::sampleDue))
-        assertFalse(trial.sampleDue(70_001))
+        assertNull(trial.beginSample(4999))
+        assertEquals(300, (5000L..70_000L).count { trial.beginSample(it) != null })
+        assertNull(trial.beginSample(70_001))
+    }
+
+    @Test fun staleOrIneligibleInferenceCannotChangeTheReport() {
+        val trial = FaceCalibration(0)
+        val old = checkNotNull(trial.beginSample(0))
+        val current = checkNotNull(trial.beginSample(200))
+        assertNull(trial.record(old, 210, owner, true))
+        assertNull(trial.record(current, 240, owner, false))
+        assertNull(trial.record(current, 250, owner, true))
+        val report = trial.record(400, 410, other)
+        assertEquals(CalibrationReport(0, 1, 0, null, null, 10, 10, 0.35f), report)
+    }
+
+    @Test fun completionMustFallWithinTheSameMinuteAndClockEpoch() {
+        val trial = FaceCalibration(5000)
+        assertNull(trial.record(checkNotNull(trial.beginSample(5200)), 5199, owner, true))
+        assertEquals(1, trial.record(64_700, 64_999, owner).owners)
+        assertNull(trial.record(checkNotNull(trial.beginSample(64_999)), 65_000, owner, true))
     }
 
     @Test fun countsOnlyProcessedFramesAndMeasuresFirstMatchAtCompletion() {

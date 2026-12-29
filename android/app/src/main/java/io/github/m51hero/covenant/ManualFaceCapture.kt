@@ -70,11 +70,12 @@ internal class ManualFaceCapture {
             main.post { endTrial(token, TRIAL_STOPPED) }
             return
         }
-        if (token.skipBufferedFrame || !token.calibration.sampleDue(begin)) {
+        if (token.skipBufferedFrame) {
             token.skipBufferedFrame = false
             image.close()
             return
         }
+        val sample = token.calibration.beginSample(begin) ?: return image.close()
         val result = runCatching {
             val frame = copyFrame(image)
             try {
@@ -89,10 +90,12 @@ internal class ManualFaceCapture {
             main.post { endTrial(token, "توقف الاختبار لتعذّر تحليل الإطار") }
             return
         }
-        val report = token.calibration.record(begin, SystemClock.elapsedRealtime(), result)
+        if (trial !== token) return
+        val end = SystemClock.elapsedRealtime()
+        val report = token.calibration.record(sample, end, result, token.allowed())
         main.post {
             if (active === token) {
-                if (token.allowed()) token.update(report)
+                if (report != null && token.allowed()) token.update(report)
                 else endTrial(token, TRIAL_STOPPED)
             }
         }

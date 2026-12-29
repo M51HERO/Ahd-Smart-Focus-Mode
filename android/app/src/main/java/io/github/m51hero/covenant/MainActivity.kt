@@ -213,8 +213,9 @@ class MainActivity : ComponentActivity() {
             val allowed = {
                 val status = phoneBridge.status.value
                 val now = System.currentTimeMillis()
-                status.guard.protects(now) && canCalibrate(power.isInteractive, keyguard.isDeviceLocked,
-                    status.code != BridgeSyncCode.STORAGE_FAILED, status.guard.expiry, now)
+                GuardianEligibility(power.isInteractive, keyguard.isDeviceLocked,
+                    status.code != BridgeSyncCode.STORAGE_FAILED, status.guard.protects(now),
+                    status.guard.expiry).allowsAnalysis(now)
             }
             if (!allowed()) {
                 val status = phoneBridge.status.value

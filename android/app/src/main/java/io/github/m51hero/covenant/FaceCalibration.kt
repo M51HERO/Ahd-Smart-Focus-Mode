@@ -1,12 +1,8 @@
 package io.github.m51hero.covenant
 
-internal fun canCalibrate(
-    interactive: Boolean, locked: Boolean, storageHealthy: Boolean, exemptionExpiry: Long?, wallMs: Long,
-): Boolean = interactive && !locked && storageHealthy && (exemptionExpiry == null || wallMs >= exemptionExpiry)
-
 /** One visible debug trial. No images, templates or per-frame history leave the analyzer. */
 internal class FaceCalibration(private val startedMs: Long) {
-    private val presence = GuardianPresence()
+    private val session = GuardianSession()
     private var nextMs = startedMs
     private var owners = 0
     private var others = 0
@@ -16,14 +12,18 @@ internal class FaceCalibration(private val startedMs: Long) {
     private var totalMs = 0L
     private var maxMs = 0L
 
-    fun sampleDue(nowMs: Long): Boolean {
-        if (nowMs < nextMs || nowMs - startedMs >= DURATION_MS) return false
+    fun beginSample(nowMs: Long): GuardianSession.Frame? {
+        if (nowMs < nextMs || nowMs - startedMs >= DURATION_MS) return null
         nextMs = nowMs + INTERVAL_MS
-        return true
+        return session.beginFrame(nowMs, eligible = true)
     }
 
-    fun record(beginMs: Long, endMs: Long, verification: FaceVerification): CalibrationReport {
-        require(beginMs >= startedMs && endMs >= beginMs)
+    fun record(
+        frame: GuardianSession.Frame, endMs: Long, verification: FaceVerification, stillEligible: Boolean,
+    ): CalibrationReport? {
+        val beginMs = frame.elapsedMs
+        val valid = stillEligible && endMs >= beginMs && endMs - startedMs < DURATION_MS
+        val recommend = session.finishFrame(frame, valid, verification.decision) ?: return null
         when (verification.decision) {
             FaceDecision.OWNER -> {
                 owners++
@@ -35,7 +35,7 @@ internal class FaceCalibration(private val startedMs: Long) {
         val duration = endMs - beginMs
         totalMs += duration
         maxMs = maxOf(maxMs, duration)
-        if (presence.observe(beginMs, true, verification.decision) && recommendedMs == null) {
+        if (recommend && recommendedMs == null) {
             recommendedMs = endMs - startedMs
         }
         return CalibrationReport(owners, others, unknown, firstOwnerMs, recommendedMs,
