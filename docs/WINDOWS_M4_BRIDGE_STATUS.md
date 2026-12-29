@@ -2,7 +2,7 @@
 
 **Status date:** 2026-12-26 (UTC)
 
-The WPF app now includes a Windows-side pairing and sync implementation. The Windows build and smoke checks passed in [CI #91](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/52234200183/job/161528654228). Field validation of pairing remains open. See [validation and release status](VALIDATION_AND_RELEASE_STATUS.md) for CI and package evidence.
+The WPF app now includes a Windows-side pairing and sync implementation. The Windows build and smoke checks passed in [CI #92](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/52456020232/artifacts/18116304727). Field validation of pairing remains open. See [validation and release status](VALIDATION_AND_RELEASE_STATUS.md) for CI and package evidence.
 
 The windows/BridgeCore directory contains the PROTOCOL_V1 HMAC/canonical-message verifier, an HTTPS-only Kestrel listener bound to an explicit private IPv4 endpoint, local endpoint checks, and DurableReplayLedger. The ledger records nonce and per-direction sequence state in a JSON file, flushes the temporary file before replacement, and uses a named mutex plus a reload under that lock so multiple live instances do not make decisions from stale state. The Windows workflow runs windows/BridgeCore.Smoke, which checks valid and missing/tampered signatures, nonce and stale-sequence rejection, cross-instance refresh, and persistence after reload.
 
@@ -16,7 +16,7 @@ Commit 2f4d2cab adds detection for legacy frozen plans that lack a manifest. It 
 
 - **Pair phone** displays a one-use QR code for an explicitly selected private IPv4 address. A matching confirmation over pinned HTTPS activates the pairing. The invitation expires after five minutes or when the pairing window is closed. The Windows user profile stores the active pairing and TLS private key in one DPAPI-protected record.
 - WPF uses the BridgeCore HTTPS listener and the SQLite task store. Accepted polls and acknowledgements commit replay state with the corresponding response or receipt records. The status line and tray show delivery only for a frozen plan with a receipt for the active pairing.
-- The updated WPF smoke covers invitation shape, one-use confirmation, cancellation and expiry, persistence and rotation, signed PC date reporting, and delivery after an acknowledgement. These checks passed on the Windows runner in #91. The smoke calls the enrollment and request processors directly, so a real phone and PC on the same private LAN must still verify QR scanning, pinned HTTPS, firewall configuration, restart, re-pairing and delivery.
+- The updated WPF smoke covers invitation shape, one-use confirmation, cancellation and expiry, persistence and rotation, signed PC date reporting, and delivery after an acknowledgement. These checks passed on the Windows runner in #92. The smoke calls the enrollment and request processors directly, so a real phone and PC on the same private LAN must still verify QR scanning, pinned HTTPS, firewall configuration, restart, re-pairing and delivery.
 - A local run passed all 12 Python protocol tests. Syntax parsing found no errors in the changed Windows C#, XAML and project files. The local host has the .NET runtime without an SDK, so these results do not establish a build or WPF launch for the updated source.
 
 Final release remains gated on the required real-device field acceptance.
