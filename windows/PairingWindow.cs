@@ -27,6 +27,8 @@ internal sealed class PairingWindow : Window
     internal PairingWindow(BridgeRuntimeService bridge)
     {
         _bridge = bridge;
+        SetResourceReference(StyleProperty, "PageWindow");
+        _generate.SetResourceReference(StyleProperty, "Primary");
         Title = AppLocalization.PairPhone;
         Width = 480;
         SizeToContent = System.Windows.SizeToContent.Height;

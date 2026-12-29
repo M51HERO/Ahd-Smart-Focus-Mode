@@ -36,14 +36,15 @@ public partial class MainWindow : Window
         ApplyLocalization();
     }
 
+    internal void RefreshLocalizedContent() => ApplyLocalization();
+
     private void ApplyLocalization()
     {
         Title = AppLocalization.WindowTitle;
         AppLocalization.ApplyTo(this);
         ProductNameText.Text = AppLocalization.ProductName;
         DescriptionText.Text = AppLocalization.Description;
-        LanguageButton.Content = AppLocalization.LanguageButton;
-        PairPhoneButton.Content = AppLocalization.PairPhone;
+        SettingsButton.Content = AppLocalization.Settings;
         AddHeadingText.Text = AppLocalization.AddHeading;
         TaskTitleInput.ToolTip = AppLocalization.TaskTitlePlaceholder;
         RequiredInput.Content = AppLocalization.Required;
@@ -65,8 +66,6 @@ public partial class MainWindow : Window
         TitleColumn.Header = AppLocalization.TaskTitle;
         CategoryColumn.Header = AppLocalization.Category;
         RequiredColumn.Header = AppLocalization.Required;
-        StartupCheckBox.Content = AppLocalization.StartWithWindows;
-        StartupCheckBox.IsChecked = StartupRegistration.IsEnabled;
         CategorySelector.ItemsSource = AppLocalization.Categories;
         if (CategorySelector.SelectedIndex < 0) CategorySelector.SelectedIndex = 0;
         RefreshLocalizedTaskLabels();
@@ -107,7 +106,19 @@ public partial class MainWindow : Window
         UpdatePlanState();
     }
 
-    private void PairPhoneButton_Click(object sender, RoutedEventArgs e)
+    private void SettingsButton_Click(object sender, RoutedEventArgs e)
+    {
+        var settings = new SettingsWindow(() =>
+        {
+            ApplyLocalization();
+            RefreshTasks();
+            RefreshHistory();
+            if (System.Windows.Application.Current is App app) app.RefreshTrayLanguage();
+        }, OpenPairingWindow) { Owner = this };
+        settings.ShowDialog();
+    }
+
+    private void OpenPairingWindow(Window owner)
     {
         if (System.Windows.Application.Current is not App { BridgeRuntime: { } runtime }) return;
         if (_pairingWindow is not null)
@@ -115,9 +126,9 @@ public partial class MainWindow : Window
             _pairingWindow.Activate();
             return;
         }
-        _pairingWindow = new PairingWindow(runtime) { Owner = this };
+        _pairingWindow = new PairingWindow(runtime) { Owner = owner };
         _pairingWindow.Closed += (_, _) => { _pairingWindow = null; RefreshCommitment(); };
-        _pairingWindow.Show();
+        _pairingWindow.ShowDialog();
     }
 
     private void RefreshCommitment()
@@ -200,29 +211,6 @@ public partial class MainWindow : Window
         RefreshTasks();
         RefreshHistory();
         SetStatus(AppLocalization.TaskAdded);
-    }
-
-    private void StartupCheckBox_Click(object sender, RoutedEventArgs e)
-    {
-        try
-        {
-            StartupRegistration.SetEnabled(StartupCheckBox.IsChecked == true);
-            SetStatus(AppLocalization.StartupSettingSaved);
-        }
-        catch (Exception error) when (error is UnauthorizedAccessException or IOException or InvalidOperationException)
-        {
-            StartupCheckBox.IsChecked = StartupRegistration.IsEnabled;
-            SetStatus(AppLocalization.StartupSettingFailed);
-        }
-    }
-
-    private void LanguageButton_Click(object sender, RoutedEventArgs e)
-    {
-        AppLocalization.SetLanguage(AppLocalization.IsRightToLeft ? "en" : "ar");
-        ApplyLocalization();
-        RefreshTasks();
-        RefreshHistory();
-        if (System.Windows.Application.Current is App app) app.RefreshTrayLanguage();
     }
 
     private void AddTask_Click(object sender, RoutedEventArgs e)

@@ -19,6 +19,8 @@ public partial class App : System.Windows.Application
     private async void Application_Startup(object sender, StartupEventArgs e)
     {
         AppLocalization.Initialize();
+        SettingsPreferences.Initialize(e.Args.FirstOrDefault() == "--smoke-test");
+        Appearance.Initialize(SettingsPreferences.Current.Appearance);
         if (e.Args.Length > 0 && e.Args[0] == "--smoke-test")
         {
             if (e.Args.Length != 2 || string.IsNullOrWhiteSpace(e.Args[1]))

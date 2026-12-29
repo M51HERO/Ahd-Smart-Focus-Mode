@@ -59,6 +59,7 @@ internal static class RuntimeSmokeCheck
             Require(AppLocalization.IsRightToLeft && AppLocalization.ProductName == "العهد",
                 "default_language", "A fresh application starts in Arabic.", checks);
             CheckTaskStore(checks);
+            CheckPreferences(checks);
 
             await CheckWindowAsync(application, "ar", "العهد", System.Windows.FlowDirection.RightToLeft, checks);
             AppLocalization.SetLanguage("en");
@@ -424,8 +425,9 @@ internal static class RuntimeSmokeCheck
                     Element<Controls.Button>(window, "AddSubtaskButton").Content?.ToString() == AppLocalization.AddSubtask &&
                     Element<Controls.Button>(window, "SavePlanButton").Content?.ToString() == AppLocalization.SavePlan &&
                     Element<Controls.Button>(window, "FreezePlanButton").Content?.ToString() == AppLocalization.FreezePlan &&
-                    Element<Controls.CheckBox>(window, "StartupCheckBox").Content?.ToString() == AppLocalization.StartWithWindows,
-                $"{language}_localized_actions", "Task and plan actions are present and localized.", checks);
+                    Element<Controls.Button>(window, "SettingsButton").Content?.ToString() == AppLocalization.Settings,
+                $"{language}_localized_actions", "Task, plan, and unified settings actions are present and localized.", checks);
+            await CheckSettingsWindowAsync(window, language, checks);
             Require(Element<Controls.ListView>(window, "TaskList").IsLoaded &&
                     Element<Controls.TextBox>(window, "SearchInput").IsLoaded &&
                     !string.IsNullOrWhiteSpace(Element<Controls.TextBlock>(window, "StatusText").Text),
@@ -435,6 +437,71 @@ internal static class RuntimeSmokeCheck
         finally
         {
             window.Close();
+        }
+    }
+
+    private static async Task CheckSettingsWindowAsync(MainWindow owner, string language, ConcurrentQueue<CheckResult> checks)
+    {
+        var settings = new SettingsWindow(owner.RefreshLocalizedContent, _ => { }) { Owner = owner };
+        var rendered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        settings.ContentRendered += (_, _) => rendered.TrySetResult(true);
+        try
+        {
+            settings.Show();
+            await rendered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Require(settings.IsVisible && settings.Title == AppLocalization.Settings &&
+                    settings.LanguageControl.IsLoaded && settings.AppearanceControl.IsLoaded &&
+                    settings.StartupControl.IsLoaded && settings.StartupControl.Content?.ToString() == AppLocalization.StartWithWindows,
+                $"{language}_settings_rendered", "The single settings window displays language, appearance, pairing, and startup options.", checks);
+            Require(settings.LanguageControl.SelectedIndex == (language == "ar" ? 0 : 1) &&
+                    settings.AppearanceControl.SelectedIndex == 0 &&
+                    Element<Controls.Button>(settings, "PairPhoneButton").Content?.ToString() == AppLocalization.PairPhone,
+                $"{language}_settings_values", "Saved selections and the pairing entry point are visible.", checks);
+
+            settings.LanguageControl.SelectedIndex = language == "ar" ? 1 : 0;
+            var changed = language == "ar" ? "en" : "ar";
+            Require(AppLocalization.IsRightToLeft == (changed == "ar") &&
+                    owner.FlowDirection == (changed == "ar" ? System.Windows.FlowDirection.RightToLeft : System.Windows.FlowDirection.LeftToRight) &&
+                    settings.Title == AppLocalization.Settings &&
+                    settings.LanguageControl.Items[0]?.ToString() == AppLocalization.ArabicLanguage,
+                $"{language}_settings_language_switch", "Changing language in Settings immediately updates the application and choices.", checks);
+            settings.LanguageControl.SelectedIndex = language == "ar" ? 0 : 1;
+
+            foreach (var (index, mode) in new[] { (1, AppearanceMode.Light), (2, AppearanceMode.Dark), (0, AppearanceMode.System) })
+            {
+                settings.AppearanceControl.SelectedIndex = index;
+                var pine = (System.Windows.Media.SolidColorBrush)System.Windows.Application.Current.Resources["PineBrush"];
+                var expectedPine = (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(
+                    Appearance.DarkPalette ? "#A0D3BD" : "#1D5A4A");
+                Require(Appearance.Mode == mode && pine.Color == expectedPine,
+                    $"{language}_appearance_{mode}", $"Selecting {mode} updates the application theme and shared color palette.", checks);
+            }
+        }
+        finally { settings.Close(); }
+    }
+
+    private static void CheckPreferences(ConcurrentQueue<CheckResult> checks)
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "covenant-settings-smoke-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var path = Path.Combine(folder, "preferences.txt");
+            foreach (var language in new[] { "ar", "en" })
+            foreach (var mode in Enum.GetValues<AppearanceMode>())
+            {
+                var saved = SettingsPreferences.TrySave(path, language, mode);
+                var loaded = SettingsPreferences.Load(path);
+                Require(saved && loaded == new UserPreferences(language, mode),
+                    $"settings_persistence_{language}_{mode}", "Language and appearance round-trip through local preferences storage.", checks);
+            }
+            File.WriteAllLines(path, ["fr", "Unknown"]);
+            Require(SettingsPreferences.Load(path) == UserPreferences.Default,
+                "settings_invalid_values_safe_default", "Invalid preference values fall back safely.", checks);
+        }
+        finally
+        {
+            if (Directory.Exists(folder) && Path.GetFileName(folder).StartsWith("covenant-settings-smoke-", StringComparison.Ordinal))
+                Directory.Delete(folder, recursive: true);
         }
     }
 
