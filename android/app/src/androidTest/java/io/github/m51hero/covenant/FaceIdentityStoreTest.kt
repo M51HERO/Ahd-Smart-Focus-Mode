@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
@@ -31,7 +32,8 @@ class FaceIdentityStoreTest {
     @Before
     fun resetTemplate() {
         store = FaceIdentityStore(InstrumentationRegistry.getInstrumentation().targetContext, TEST_MODEL_CONTRACT)
-        store.clearOwnerTemplate()
+        assertTrue(InstrumentationRegistry.getInstrumentation().targetContext
+            .getSharedPreferences("covenant_face_identity", android.content.Context.MODE_PRIVATE).edit().clear().commit())
     }
 
     @Test
@@ -85,6 +87,73 @@ class FaceIdentityStoreTest {
         assertEquals(FaceDecision.OWNER, reopened.verifyOwner(candidate).decision)
         assertEquals(FaceDecision.NOT_OWNER, reopened.verifyOwner(FloatArray(128).apply { this[2] = 1f }).decision)
         assertEquals(FaceDecision.UNVERIFIABLE, store.verifyOwner(candidate).decision)
+    }
+
+    @Test
+    fun deletionRequiresBothDeadlinesAndExplicitConfirmationForEachGallery() {
+        val now = BridgeClock(1_800_000_000_000L, 50_000, 7)
+        val delay = ProtectionSchedule.DELAY_MS
+        val owner = floatArrayOf(1f, 0f)
+        assertEquals(RemovalStatus.NONE, store.removal(now, RemovalAction.REQUEST))
+        assertTrue(store.enrollOwner(owner).isSuccess)
+        assertEquals(RemovalStatus.NONE, store.removal(now, RemovalAction.CONFIRM))
+        assertEquals(RemovalStatus.Waiting(now.wallMs + delay), store.removal(now, RemovalAction.REQUEST))
+        val reopened = FaceIdentityStore(InstrumentationRegistry.getInstrumentation().targetContext, TEST_MODEL_CONTRACT)
+        val early = now.copy(wallMs = now.wallMs + delay, elapsedMs = now.elapsedMs + delay - 1)
+        assertEquals(RemovalStatus.Waiting(early.wallMs + 1), reopened.removal(early, RemovalAction.CONFIRM))
+        val behind = early.copy(wallMs = early.wallMs - 1, elapsedMs = early.elapsedMs + 1)
+        assertEquals(RemovalStatus.Waiting(early.wallMs), reopened.removal(behind, RemovalAction.CONFIRM))
+        val due = early.copy(elapsedMs = early.elapsedMs + 1)
+        assertEquals(RemovalStatus.READY, reopened.removal(due))
+        assertEquals(FaceDecision.OWNER, reopened.verifyOwner(owner).decision)
+        assertTrue(reopened.enrollOwner(owner).isFailure)
+        assertEquals(RemovalStatus.DELETED, reopened.removal(due, RemovalAction.CONFIRM))
+        assertFalse(store.hasOwnerTemplate())
+        assertEquals(FaceDecision.UNVERIFIABLE, store.verifyOwner(owner).decision)
+        assertTrue(store.enrollOwner(floatArrayOf(0f, 1f)).isSuccess)
+        assertEquals(RemovalStatus.NONE, reopened.removal(due, RemovalAction.CONFIRM))
+        assertEquals(FaceDecision.NOT_OWNER, store.verifyOwner(owner).decision)
+    }
+
+    @Test
+    fun deletionRestartsAfterClockChangesAndCanBeCancelledWithoutBootTime() {
+        val start = BridgeClock(1_800_000_000_000L, 50_000, 7)
+        val delay = ProtectionSchedule.DELAY_MS
+        val owner = floatArrayOf(1f, 0f)
+        assertTrue(store.enrollOwner(owner).isSuccess)
+        store.removal(start, RemovalAction.REQUEST)
+        val jump = start.copy(wallMs = start.wallMs + 2 * delay, elapsedMs = start.elapsedMs + delay)
+        assertEquals(RemovalStatus.Waiting(jump.wallMs + delay, true), store.removal(jump, RemovalAction.CONFIRM))
+        val reboot = jump.copy(wallMs = jump.wallMs + delay, elapsedMs = 100, bootCount = 8)
+        assertEquals(RemovalStatus.Waiting(reboot.wallMs + delay, true), store.removal(reboot, RemovalAction.CONFIRM))
+        val unknown = reboot.copy(bootCount = -1)
+        assertEquals(RemovalStatus.UNAVAILABLE, store.removal(unknown, RemovalAction.CONFIRM))
+        assertEquals(RemovalStatus.NONE, store.removal(unknown, RemovalAction.CANCEL))
+        val later = reboot.copy(wallMs = reboot.wallMs + delay, elapsedMs = reboot.elapsedMs + delay)
+        assertEquals(RemovalStatus.NONE, store.removal(later, RemovalAction.CONFIRM))
+        assertEquals(FaceDecision.OWNER, store.verifyOwner(owner).decision)
+    }
+
+    @Test
+    fun removalSettingsRequestAndCancelKeepTheOwnerEnrolled() {
+        val owner = floatArrayOf(1f, 0f)
+        assertTrue(store.enrollOwner(owner).isSuccess)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            compose.onNodeWithTag("tab_settings").performClick()
+            fun press(label: String) {
+                compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(label))
+                compose.onNodeWithText(label).performScrollTo().performClick()
+            }
+            fun awaitButton(label: String) = compose.waitUntil(timeoutMillis = 5000) {
+                compose.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty()
+            }
+            press("طلب حذف القالب")
+            awaitButton("إلغاء طلب الحذف")
+            press("إلغاء طلب الحذف")
+            awaitButton("طلب حذف القالب")
+            compose.onNodeWithText("طلب حذف القالب").performScrollTo().assertIsDisplayed()
+        }
+        assertEquals(FaceDecision.OWNER, store.verifyOwner(owner).decision)
     }
 
     @Test

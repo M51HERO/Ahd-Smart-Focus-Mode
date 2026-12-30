@@ -29,6 +29,9 @@ REQUIRED_TESTS_BY_CLASS = {
         "templatesFromDifferentModelContractsAreUnverifiable",
         "enrolledGalleryUsesBestMatchAndCannotBeReplaced",
         "faceUiKeepsEnrollmentAndVerificationDisabledUntilPipelineIsReady",
+        "deletionRequiresBothDeadlinesAndExplicitConfirmationForEachGallery",
+        "deletionRestartsAfterClockChangesAndCanBeCancelledWithoutBootTime",
+        "removalSettingsRequestAndCancelKeepTheOwnerEnrolled",
     },
     "io.github.m51hero.covenant.FaceModelArtifactsTest": {
         "privateImportVerifiesBothFilesBeforeReplacingEither",

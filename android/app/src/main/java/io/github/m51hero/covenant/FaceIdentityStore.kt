@@ -29,8 +29,41 @@ class FaceIdentityStore(context: Context, private val modelContractId: String?) 
 
     fun hasOwnerTemplate(): Boolean = preferences.contains(TEMPLATE_KEY)
 
-    fun clearOwnerTemplate() {
-        preferences.edit().remove(TEMPLATE_KEY).apply()
+    // The request and encrypted gallery share a preferences file so deletion consumes
+    // both together. A deadline only enables confirmation, never unattended erasure.
+    internal fun removal(clock: BridgeClock, action: RemovalAction = RemovalAction.CHECK): RemovalStatus =
+        synchronized(preferences) {
+            if (!hasOwnerTemplate()) return@synchronized RemovalStatus.NONE
+            val request = preferences.getString(REMOVAL_KEY, null)
+            if (action == RemovalAction.CANCEL) {
+                return@synchronized if (request == null || changeRemoval(null)) RemovalStatus.NONE else RemovalStatus.ERROR
+            }
+            if (request == null && action != RemovalAction.REQUEST) return@synchronized RemovalStatus.NONE
+            if (clock.bootCount < 0) return@synchronized RemovalStatus.UNAVAILABLE
+            val start = request?.let { value -> runCatching {
+                val parts = value.split(',')
+                require(parts.size == 3)
+                BridgeClock(parts[0].toLong(), parts[1].toLong(), parts[2].toInt())
+            }.getOrNull() }
+            if (start == null || clock.invalidSince(start)) {
+                if (!changeRemoval("${clock.wallMs},${clock.elapsedMs},${clock.bootCount}")) return@synchronized RemovalStatus.ERROR
+                return@synchronized RemovalStatus.Waiting(clock.wallMs + ProtectionSchedule.DELAY_MS, request != null)
+            }
+            val remaining = ProtectionSchedule.DELAY_MS - minOf(clock.wallMs - start.wallMs, clock.elapsedMs - start.elapsedMs)
+            if (remaining > 0) return@synchronized RemovalStatus.Waiting(clock.wallMs + remaining)
+            if (action != RemovalAction.CONFIRM) return@synchronized RemovalStatus.READY
+            if (changeRemoval(null, delete = true)) RemovalStatus.DELETED else RemovalStatus.ERROR
+        }
+
+    private fun changeRemoval(value: String?, delete: Boolean = false): Boolean {
+        val previous = preferences.getString(REMOVAL_KEY, null)
+        val template = preferences.getString(TEMPLATE_KEY, null)
+        val edit = preferences.edit().putString(REMOVAL_KEY, value)
+        if (delete) edit.remove(TEMPLATE_KEY)
+        if (edit.commit()) return true
+        // A failed SharedPreferences commit can still have changed the in-memory view.
+        preferences.edit().putString(REMOVAL_KEY, previous).putString(TEMPLATE_KEY, template).commit()
+        return false
     }
 
     internal fun enrollOwner(embedding: FloatArray): Result<Unit> = save(listOf(embedding))
@@ -38,6 +71,10 @@ class FaceIdentityStore(context: Context, private val modelContractId: String?) 
     internal fun enrollOwner(enrollment: FaceEnrollment): Result<Unit> = save(enrollment.gallery())
 
     private fun save(embeddings: List<FloatArray>): Result<Unit> = runCatching {
+        synchronized(preferences) { saveIfEmpty(embeddings) }
+    }
+
+    private fun saveIfEmpty(embeddings: List<FloatArray>) {
         check(!hasOwnerTemplate()) { "owner_already_enrolled" }
         val contractId = requireNotNull(modelContractId?.takeIf(String::isNotBlank)) {
             "face_model_contract_unavailable"
@@ -65,6 +102,7 @@ class FaceIdentityStore(context: Context, private val modelContractId: String?) 
             .put(encrypted)
             .array()
         preferences.edit()
+            .remove(REMOVAL_KEY)
             .putString(TEMPLATE_KEY, Base64.encodeToString(stored, Base64.NO_WRAP))
             .apply()
     }
@@ -145,6 +183,7 @@ class FaceIdentityStore(context: Context, private val modelContractId: String?) 
 
     companion object {
         private const val PREFERENCES = "covenant_face_identity"
+        private const val REMOVAL_KEY = "owner_removal_request"
         private const val TEMPLATE_KEY = "encrypted_owner_embedding"
         private const val KEY_ALIAS = "covenant_owner_face_aes"
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
@@ -154,4 +193,15 @@ class FaceIdentityStore(context: Context, private val modelContractId: String?) 
         private const val MAX_EMBEDDING_SIZE = 4096
         const val OWNER_THRESHOLD = 0.80f
     }
+}
+
+internal enum class RemovalAction { CHECK, REQUEST, CANCEL, CONFIRM }
+
+internal sealed interface RemovalStatus {
+    data object NONE : RemovalStatus
+    data class Waiting(val dueMs: Long, val restarted: Boolean = false) : RemovalStatus
+    data object READY : RemovalStatus
+    data object UNAVAILABLE : RemovalStatus
+    data object DELETED : RemovalStatus
+    data object ERROR : RemovalStatus
 }

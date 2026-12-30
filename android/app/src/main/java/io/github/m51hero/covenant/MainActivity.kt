@@ -11,6 +11,8 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
+import android.os.SystemClock
+import android.provider.Settings
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -80,6 +82,8 @@ class MainActivity : ComponentActivity() {
     private var calibrating by mutableStateOf(false)
     private var report by mutableStateOf<CalibrationReport?>(null)
     private var enrolled by mutableStateOf(false)
+    private var removalStatus by mutableStateOf<RemovalStatus?>(null)
+    private var changingRemoval by mutableStateOf(false)
     private val phoneBridge by lazy { PhoneBridgeRuntime.get(this) }
     private var state by mutableStateOf(GuardianState(false, false, false, false, null, emptyList()))
     private var cameraPreviewActive by mutableStateOf(false)
@@ -130,8 +134,36 @@ class MainActivity : ComponentActivity() {
                     ::stopCameraPreview, ::onCameraError, ::verifyOwnerFace, ::enrollOwnerFace, ::refresh, phoneBridge,
                     modelFeedback, importing, { modelPicker.launch(arrayOf("*/*")) },
                     calibrating, report, ::toggleCalibration, appearance, ::setDisplayLanguage, ::setDisplayAppearance,
+                    removalStatus, changingRemoval, ::changeRemoval,
                 )
             }
+        }
+    }
+
+    private fun changeRemoval(action: RemovalAction) {
+        if (!enrolled || changingRemoval) return
+        changingRemoval = true
+        lifecycleScope.launch {
+            try { updateRemoval(action) } finally { changingRemoval = false }
+        }
+    }
+
+    private suspend fun updateRemoval(action: RemovalAction) {
+        val result = withContext(Dispatchers.IO) {
+            faceStore.removal(BridgeClock(System.currentTimeMillis(), SystemClock.elapsedRealtime(),
+                Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT, -1)), action)
+        }
+        removalStatus = result
+        if (result == RemovalStatus.DELETED || !faceStore.hasOwnerTemplate()) {
+            enrolled = false
+            onCaptureChanged(null)
+        }
+        if (action != RemovalAction.CHECK || result is RemovalStatus.Waiting && result.restarted) {
+            val outcome = when (result) {
+                is RemovalStatus.Waiting -> if (result.restarted) "restarted" else "waiting"
+                else -> result.toString().lowercase()
+            }
+            record("face_removal_${action.name.lowercase()}_$outcome")
         }
     }
 
@@ -160,6 +192,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        changeRemoval(RemovalAction.CHECK)
         HeartbeatMonitorWorker.checkForStaleHeartbeat(this)
         refresh()
     }
@@ -345,6 +378,7 @@ class MainActivity : ComponentActivity() {
             faceStatus = enrollmentPrompt()
         } else {
             enrolled = faceStore.enrollOwner(enrollment).isSuccess
+            removalStatus = RemovalStatus.NONE
             enrollment.clear()
             faceStatus = if (enrolled) initialFaceStatus() else language.text("تعذّر حفظ القالب. أعد التسجيل.", "Could not save the template. Enroll again.")
             record(if (enrolled) "face_owner_enrolled" else "face_enrollment_unavailable")
@@ -356,7 +390,7 @@ class MainActivity : ComponentActivity() {
         FaceDecision.NOT_OWNER -> language.text("النتيجة: ليس المالك (درجة ${"%.3f".format(verification.score ?: 0f)})", "Result: not the owner (score ${"%.3f".format(language.locale, verification.score ?: 0f)})")
         FaceDecision.UNVERIFIABLE -> when (verification.reason) {
             "model_contract_mismatch", "owner_template_missing_or_unreadable", "embedding_dimension_mismatch" ->
-                language.text("تعذّر استخدام القالب المحفوظ. يلزم إعادة التسجيل، وهي غير متاحة في هذه النسخة.", "Unable to use the saved template. This version does not support re-enrollment.")
+                language.text("تعذّر استخدام القالب المحفوظ. يمكنك طلب حذف القالب من الإعدادات ثم التسجيل من جديد.", "Unable to use the saved template. Request template deletion in Settings to enroll again.")
             else -> language.text("النتيجة غير قابلة للتحقق. حاول مجددًا.", "Could not verify the result. Try again.")
         }
     }
@@ -474,6 +508,9 @@ private fun CovenantScreen(
     appearance: CovenantAppearance,
     setLanguage: (CovenantLanguage) -> Unit,
     setAppearance: (CovenantAppearance) -> Unit,
+    removalStatus: RemovalStatus?,
+    changingRemoval: Boolean,
+    changeRemoval: (RemovalAction) -> Unit,
 ) {
     val language = LocalCovenantLanguage.current
     val bridgeStatus by phoneBridge.status.collectAsState()
@@ -598,6 +635,9 @@ private fun CovenantScreen(
                             }
                         }
                         item { PhoneBridgeSetup(phoneBridge, onScanStarted = { if (state.cameraPreviewActive) stopCamera() }) }
+                        if (enrolled || removalStatus == RemovalStatus.DELETED) item {
+                            OwnerRemovalSettings(removalStatus, changingRemoval, changeRemoval)
+                        }
                         item { ProtectionSetup(phoneBridge) }
                         if (BuildConfig.DEBUG) item {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
