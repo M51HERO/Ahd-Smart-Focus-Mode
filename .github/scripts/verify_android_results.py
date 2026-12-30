@@ -48,6 +48,7 @@ REQUIRED_TESTS_BY_CLASS = {
         "grantAndReplayLedgerRollbackWhenStoringTheGrantEventFails",
         "cancellingZoneChangeAndSystemZoneBroadcastPreserveManifestAndRevokeExemption",
         "delaysZoneChangeWhileDestinationDateHasEarlierCommitment",
+        "timeZoneDeadlineReflectsBothClocksAndRestartsAfterReboot",
     },
 }
 REQUIRED_TESTS = set().union(*REQUIRED_TESTS_BY_CLASS.values())

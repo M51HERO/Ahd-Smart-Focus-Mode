@@ -78,7 +78,13 @@ internal class PhoneBridgeStore(context: Context, databaseName: String = "phone_
         val planDay = state.zone?.let { zone ->
             clock.date(zone).takeIf { day -> commitmentZone(db, day) == zone.id }
         }
-        BridgeGuardStatus(state.zone?.id, state.pendingZone?.id, state.expiry, schedule(db), planDay)
+        // Both deadlines must pass. Reflect small wall-clock adjustments in the displayed time.
+        val due = state.pendingZone?.takeIf { clock.bootCount >= 0 }?.let {
+            maxOf(state.pendingWall, clock.wallMs + (state.pendingElapsed - clock.elapsedMs))
+        }
+        // maintainClock already applies a due change unless a frozen commitment prevents it.
+        BridgeGuardStatus(state.zone?.id, state.pendingZone?.id, state.expiry, schedule(db), planDay,
+            pendingZoneDue = due, zoneWaitingForPlan = due != null && due <= clock.wallMs)
     }
 
     fun changeHours(hours: ProtectionHours?, clock: BridgeClock) = write { db ->
@@ -340,6 +346,8 @@ internal data class BridgeGuardStatus(
     val zoneId: String?, val pendingZoneId: String?, val expiry: Long?,
     val schedule: ProtectionSchedule = ProtectionSchedule(),
     val planDay: LocalDate? = null,
+    val pendingZoneDue: Long? = null,
+    val zoneWaitingForPlan: Boolean = false,
 ) {
     fun protects(wallMs: Long): Boolean = zoneId?.let {
         schedule.protects(Instant.ofEpochMilli(wallMs), ZoneId.of(it))

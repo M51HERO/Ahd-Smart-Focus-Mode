@@ -80,8 +80,21 @@ internal fun PhoneBridgeSetup(
             Text(status.code.message(language))
             val zone = status.guard.zoneId?.let(ZoneId::of)
             if (zone != null) Text(language.text("المنطقة الزمنية المختارة: ", "Selected time zone: ")+zone.id)
-            status.guard.pendingZoneId?.let {
-                Text(language.text("تغيير مجدول إلى $it. يطبّق بعد 12 ساعة مع الحفاظ على بيان اليوم.", "Change to $it scheduled. It takes effect after 12 hours and preserves today's manifest."))
+            status.guard.pendingZoneId?.let { destination ->
+                val due = status.guard.pendingZoneDue
+                Text(when {
+                    status.guard.zoneWaitingForPlan -> language.text(
+                        "انتهت مهلة تغيير المنطقة إلى $destination. ينتظر التطبيق زوال التعارض مع خطة مجمّدة.",
+                        "The delay for $destination has ended. A frozen plan is holding the change.")
+                    due != null && zone != null -> {
+                        val earliest = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM)
+                            .withLocale(language.locale).withZone(zone).format(Instant.ofEpochMilli(due))
+                        language.text("أقرب موعد للتغيير إلى $destination هو $earliest بتوقيت ${zone.id}. قد تؤجّله خطة مجمّدة.",
+                            "Earliest change to $destination is $earliest in ${zone.id}. A frozen plan may delay it.")
+                    }
+                    else -> language.text("تغيير المنطقة إلى $destination معلّق لتعذّر التحقق من الوقت.",
+                        "The change to $destination is pending time verification.")
+                })
                 OutlinedButton(onClick = { scope.launch { runtime.cancelZoneChange() } }, enabled = !busy) {
                     Text(language.text("إلغاء تغيير المنطقة", "Cancel time zone change"))
                 }

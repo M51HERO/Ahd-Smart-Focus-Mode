@@ -194,8 +194,10 @@ class PhoneBridgeStoreTest {
         store.apply(requireNotNull(store.request(now)), reply(pair, 2, 2, true), now)
         store.requestZone(ZoneId.of("Europe/Paris"), now)
         assertEquals("Europe/Paris", store.status(now).pendingZoneId)
+        assertEquals(now.wallMs + ProtectionSchedule.DELAY_MS, store.status(now).pendingZoneDue)
         store.cancelZoneChange(now)
         assertNull(store.status(now).pendingZoneId)
+        assertNull(store.status(now).pendingZoneDue)
         store.clockChanged(now, systemZoneChanged = true)
         assertNull(store.status(now).expiry)
         assertEquals(hash, store.request(now)?.frozen?.hash)
@@ -210,11 +212,30 @@ class PhoneBridgeStoreTest {
         val due = now.copy(wallMs = now.wallMs + delay, elapsedMs = now.elapsedMs + delay)
         assertEquals(zone.id, store.status(due).zoneId)
         assertEquals(destination.id, store.status(due).pendingZoneId)
+        assertTrue(store.status(due).zoneWaitingForPlan)
         assertEquals(zone, store.request(due)?.zone)
         val extra = 5 * 60 * 60 * 1000L
         val safe = due.copy(wallMs = due.wallMs + extra, elapsedMs = due.elapsedMs + extra)
         assertEquals(destination, store.request(safe)?.zone)
         assertNull(store.status(safe).pendingZoneId)
+        assertNull(store.status(safe).pendingZoneDue)
+        assertTrue(!store.status(safe).zoneWaitingForPlan)
+    }
+
+    @Test fun timeZoneDeadlineReflectsBothClocksAndRestartsAfterReboot() {
+        store.requestZone(zone, now)
+        store.requestZone(ZoneId.of("Europe/Paris"), now)
+        val drift = now.advance(1000).copy(wallMs = now.wallMs + 31_000L)
+        val delay = ProtectionSchedule.DELAY_MS
+        assertEquals(now.wallMs + delay + 30_000L, store.status(drift).pendingZoneDue)
+        val reboot = drift.copy(elapsedMs = 100, bootCount = 2)
+        assertEquals(reboot.wallMs + delay, store.status(reboot).pendingZoneDue)
+        reopen()
+        assertEquals(reboot.wallMs + delay, store.status(reboot.advance(delay - 1)).pendingZoneDue)
+        assertTrue(!store.status(reboot.advance(delay - 1)).zoneWaitingForPlan)
+        val applied = store.status(reboot.advance(delay))
+        assertEquals("Europe/Paris", applied.zoneId)
+        assertNull(applied.pendingZoneDue)
     }
 
     private fun reply(pair: ByteArray, sequence: Int, nonce: Byte, complete: Boolean = false, includeManifest: Boolean = true): ProtocolV1Message {
