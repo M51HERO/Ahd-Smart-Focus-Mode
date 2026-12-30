@@ -75,7 +75,7 @@ internal class GuardianPresence {
         const val COOLDOWN_MS = 30_000L
         const val PRESENCE_MS = 20_000L
         const val MAX_GAP_MS = 2_000L
-        private const val WINDOW_MS = 2_000L
+        const val WINDOW_MS = 2_000L
         private const val MIN_FRAME_SPACING_MS = 125L
         private const val MIN_VERIFIED = 5
     }

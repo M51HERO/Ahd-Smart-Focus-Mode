@@ -49,9 +49,13 @@ internal class GuardianSession {
     }
 
     /** Null means discard the entire result, including any calibration metrics. */
-    fun finishFrame(frame: Frame, stillEligible: Boolean, decision: FaceDecision): Boolean? {
+    fun finishFrame(
+        frame: Frame, stillEligible: Boolean, decision: FaceDecision, completedMs: Long,
+    ): Boolean? {
         if (frame !== inFlight) return null
-        if (!stillEligible) {
+        // A capture outside the current observation window cannot establish present evidence.
+        if (!stillEligible || completedMs < frame.elapsedMs ||
+            completedMs - frame.elapsedMs >= GuardianPresence.WINDOW_MS) {
             invalidate()
             return null
         }

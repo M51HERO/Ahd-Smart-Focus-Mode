@@ -22,8 +22,8 @@ internal class FaceCalibration(private val startedMs: Long) {
         frame: GuardianSession.Frame, endMs: Long, verification: FaceVerification, stillEligible: Boolean,
     ): CalibrationReport? {
         val beginMs = frame.elapsedMs
-        val valid = stillEligible && endMs >= beginMs && endMs - startedMs < DURATION_MS
-        val recommend = session.finishFrame(frame, valid, verification.decision) ?: return null
+        val valid = stillEligible && endMs - startedMs < DURATION_MS
+        val recommend = session.finishFrame(frame, valid, verification.decision, endMs) ?: return null
         when (verification.decision) {
             FaceDecision.OWNER -> {
                 owners++

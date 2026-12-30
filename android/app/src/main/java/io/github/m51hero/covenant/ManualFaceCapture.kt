@@ -92,11 +92,13 @@ internal class ManualFaceCapture {
         }
         if (trial !== token) return
         val end = SystemClock.elapsedRealtime()
-        val report = token.calibration.record(sample, end, result, token.allowed())
+        val eligibleAtCompletion = token.allowed()
+        val report = token.calibration.record(sample, end, result, eligibleAtCompletion)
         main.post {
             if (active === token) {
-                if (report != null && token.allowed()) token.update(report)
-                else endTrial(token, TrialStop.INELIGIBLE)
+                // A slow frame is discarded. The trial timer still ends the session at one minute.
+                if (!eligibleAtCompletion || !token.allowed()) endTrial(token, TrialStop.INELIGIBLE)
+                else if (report != null) token.update(report)
             }
         }
     }

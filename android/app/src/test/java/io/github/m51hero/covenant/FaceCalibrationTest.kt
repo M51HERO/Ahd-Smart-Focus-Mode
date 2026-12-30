@@ -36,6 +36,25 @@ class FaceCalibrationTest {
         assertNull(trial.record(checkNotNull(trial.beginSample(64_999)), 65_000, owner, true))
     }
 
+    @Test fun aSlowInferenceClearsProgressWithoutPublishingStaleMeasurements() {
+        val trial = FaceCalibration(0)
+        for (t in 0L..20_600L step 200L) assertNull(trial.record(t, t + 50, owner).recommendedMs)
+        val delayed = checkNotNull(trial.beginSample(20_800))
+        assertNull(trial.record(delayed, 22_800, owner, true))
+        val firstFresh = trial.record(23_000, 23_050, owner)
+        assertEquals(105, firstFresh.owners)
+        assertNull(firstFresh.recommendedMs)
+        for (t in 23_200L..43_600L step 200L) assertNull(trial.record(t, t + 50, owner).recommendedMs)
+        assertEquals(43_850L, trial.record(43_800, 43_850, owner).recommendedMs)
+    }
+
+    @Test fun frameJustInsideTheWindowIsStillCounted() {
+        val trial = FaceCalibration(5000)
+        val report = trial.record(5000, 6999, other)
+        assertEquals(1, report.others)
+        assertEquals(1999L, report.maxMs)
+    }
+
     @Test fun countsOnlyProcessedFramesAndMeasuresFirstMatchAtCompletion() {
         val trial = FaceCalibration(5000)
         assertNull(trial.record(5200, 5210, unknown).firstOwnerMs)
