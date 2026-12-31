@@ -1,6 +1,8 @@
 package io.github.m51hero.covenant
 
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.security.MessageDigest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -24,6 +26,27 @@ class SFaceTest {
         }
         rgba.flip()
         return FaceFrameInput.fromRgba8888(rgba, size, size, size * 4, 0)
+    }
+
+    @Test
+    fun matchesOpenCvFaceRecognizerSfInputForRotatedAndClippedCrops() {
+        val frame = frame(240)
+        val references = checkNotNull(javaClass.getResourceAsStream("/sface-opencv.txt"))
+            .bufferedReader().use { it.readLines() }
+        val cases = setOf("rotated", "left-edge", "bottom-right")
+        val expected = cases + cases.map { "$it-jitter" }
+        assertEquals(expected.size, references.size)
+        assertEquals(expected, references.map { it.substringBefore(' ') }.toSet())
+        for (reference in references) {
+            val fields = reference.split(' ')
+            assertEquals(12, fields.size)
+            val points = FloatArray(10) { fields[it + 1].toFloat() }
+            val tensor = SFace.input(frame, points)
+            val bytes = ByteBuffer.allocate(tensor.size * Float.SIZE_BYTES).order(ByteOrder.LITTLE_ENDIAN)
+            bytes.asFloatBuffer().put(tensor)
+            val digest = MessageDigest.getInstance("SHA-256").digest(bytes.array()).toHexString()
+            assertEquals(fields.first(), fields.last(), digest)
+        }
     }
 
     @Test
@@ -82,6 +105,26 @@ class SFaceTest {
         rejects("face_pose_invalid") { SFace.input(frame, mirrored) }
         val rotated = FloatArray(10) { if (it % 2 == 0) 111f - canonical[it + 1] else canonical[it - 1] }
         rejects("face_pose_invalid") { SFace.input(frame, rotated) }
+    }
+
+    @Test
+    fun samplingPrecisionDoesNotRelaxPoseLimits() {
+        val frame = frame(240)
+        fun rotated(ratio: Double): FloatArray {
+            val points = FloatArray(canonical.size)
+            for (index in canonical.indices step 2) {
+                val sourceX = canonical[index].toDouble()
+                val sourceY = canonical[index + 1].toDouble()
+                points[index] = (sourceX - ratio * sourceY + 60.01).toFloat()
+                points[index + 1] = (sourceY + ratio * sourceX + 60.01).toFloat()
+            }
+            return points
+        }
+        SFace.input(frame, rotated(0.6999))
+        rejects("face_pose_invalid") { SFace.input(frame, rotated(0.70)) }
+        rejects("face_pose_invalid") { SFace.input(frame, rotated(-0.7001)) }
+        SFace.input(frame, canonical.copyOf().apply { this[4] += 8.95f })
+        rejects("face_pose_invalid") { SFace.input(frame, canonical.copyOf().apply { this[4] += 8.96f }) }
     }
 
     @Test

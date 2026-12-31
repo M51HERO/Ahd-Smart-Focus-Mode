@@ -126,6 +126,43 @@ class FaceIdentityStoreTest {
     }
 
     @Test
+    fun alignmentV2RejectsV1GalleryButPreservesItUntilDelayedConfirmation() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val hashes = FaceModelCatalog.YUNET.sha256 + "/" + FaceModelCatalog.SFACE.sha256
+        val legacyContract = "yunet-bgr640-top-left-sface-rgb112-similarity-l2-v1/$hashes"
+        assertEquals("yunet-bgr640-top-left-sface-rgb112-similarity-l2-v2/$hashes", OnnxFacePipeline.CONTRACT)
+        val owner = FloatArray(128).apply { this[0] = 1f }
+        val enrollment = FaceEnrollment()
+        repeat(FaceEnrollment.REQUIRED) { assertTrue(enrollment.add(owner)) }
+        FaceIdentityStore(context, legacyContract).enrollOwner(enrollment).getOrThrow()
+
+        val upgraded = FaceIdentityStore(context, OnnxFacePipeline.CONTRACT)
+        assertTrue(upgraded.hasOwnerTemplate())
+        assertFalse(upgraded.hasCompatibleGallery(owner.size))
+        assertEquals(
+            FaceVerification(FaceDecision.UNVERIFIABLE, reason = "model_contract_mismatch"),
+            upgraded.verifyOwner(owner),
+        )
+        assertEquals("owner_already_enrolled", upgraded.enrollOwner(enrollment).exceptionOrNull()?.message)
+        enrollment.clear()
+
+        val start = BridgeClock(1_800_000_000_000L, 50_000, 7)
+        val delay = ProtectionSchedule.DELAY_MS
+        val due = start.copy(wallMs = start.wallMs + delay, elapsedMs = start.elapsedMs + delay)
+        assertEquals(RemovalStatus.NONE, upgraded.removal(start, RemovalAction.CONFIRM))
+        assertEquals(RemovalStatus.Waiting(due.wallMs), upgraded.removal(start, RemovalAction.REQUEST))
+        val reopened = FaceIdentityStore(context, OnnxFacePipeline.CONTRACT)
+        val early = due.copy(elapsedMs = due.elapsedMs - 1)
+        assertEquals(RemovalStatus.Waiting(due.wallMs + 1), reopened.removal(early, RemovalAction.CONFIRM))
+        assertEquals(RemovalStatus.READY, reopened.removal(due))
+        val legacy = FaceIdentityStore(context, legacyContract)
+        assertTrue(legacy.hasCompatibleGallery(owner.size))
+        assertEquals(FaceDecision.OWNER, legacy.verifyOwner(owner).decision)
+        assertEquals(RemovalStatus.DELETED, reopened.removal(due, RemovalAction.CONFIRM))
+        assertFalse(legacy.hasOwnerTemplate())
+    }
+
+    @Test
     fun deletionRequiresBothDeadlinesAndExplicitConfirmationForEachGallery() {
         val now = BridgeClock(1_800_000_000_000L, 50_000, 7)
         val delay = ProtectionSchedule.DELAY_MS

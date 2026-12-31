@@ -1,14 +1,15 @@
 package io.github.m51hero.covenant
 
 import kotlin.math.abs
-import kotlin.math.floor
-import kotlin.math.roundToInt
+import kotlin.math.round
 
 /** SFace 2021dec, following OpenCV FaceRecognizerSF::alignCrop and feature. */
 internal object SFace {
     const val SIZE = 112
     private const val PLANE = SIZE * SIZE
     private const val POINTS = 5
+    private const val TARGET_MEAN_X = 56.0262f
+    private const val TARGET_MEAN_Y = 71.9008f
 
     // OpenCV modules/objdetect/src/face_recognize.cpp, in YuNet landmark order.
     private val target = floatArrayOf(
@@ -23,13 +24,18 @@ internal object SFace {
             landmarks[i] >= 0f && landmarks[i] < bound
         }) { "face_landmarks_invalid" }
 
-        val transform = fit(landmarks)
+        checkPose(landmarks)
+        val inverse = samplingTransform(landmarks)
         val tensor = FloatArray(3 * PLANE)
-        for (y in 0 until SIZE) {
-            for (x in 0 until SIZE) {
-                val sourceX = transform.a * x - transform.b * y + transform.tx
-                val sourceY = transform.b * x + transform.a * y + transform.ty
-                sample(frame, sourceX, sourceY, tensor, y * SIZE + x)
+        val columnX = IntArray(SIZE) { column -> quantize(inverse.scale * column) }
+        val columnY = IntArray(SIZE) { column -> quantize(inverse.skew * column) }
+        for (row in 0 until SIZE) {
+            val rowX = quantize(-inverse.skew * row + inverse.offsetX) + 16
+            val rowY = quantize(inverse.scale * row + inverse.offsetY) + 16
+            for (column in 0 until SIZE) {
+                val gridX = (columnX[column] + rowX) shr 5
+                val gridY = (columnY[column] + rowY) shr 5
+                sample(frame, gridX, gridY, tensor, row * SIZE + column)
             }
         }
         checkQuality(tensor)
@@ -41,53 +47,91 @@ internal object SFace {
         return FaceEnrollment.normalize(embedding, "sface_embedding_invalid")
     }
 
-    private data class Similarity(val a: Double, val b: Double, val tx: Double, val ty: Double)
+    private fun quantize(value: Double): Int = round(value * 1024.0).toInt()
 
-    // Fit target = [a -b; b a] * source + translation by least squares, then invert for sampling.
-    private fun fit(points: FloatArray): Similarity {
+    private data class Similarity(
+        val scale: Double,
+        val skew: Double,
+        val offsetX: Double,
+        val offsetY: Double,
+    )
+
+    private fun checkPose(points: FloatArray) {
         fun mean(values: FloatArray, axis: Int) =
             (0 until POINTS).sumOf { values[2 * it + axis].toDouble() } / POINTS
 
-        val sx = mean(points, 0)
-        val sy = mean(points, 1)
-        val dx = mean(target, 0)
-        val dy = mean(target, 1)
+        val meanX = mean(points, 0)
+        val meanY = mean(points, 1)
+        val centerX = mean(target, 0)
+        val centerY = mean(target, 1)
         var dot = 0.0
         var cross = 0.0
         var energy = 0.0
-        for (i in points.indices step 2) {
-            val x = points[i] - sx
-            val y = points[i + 1] - sy
-            val u = target[i] - dx
-            val v = target[i + 1] - dy
-            dot += x * u + y * v
-            cross += x * v - y * u
-            energy += x * x + y * y
+        for (index in points.indices step 2) {
+            val sourceX = points[index] - meanX
+            val sourceY = points[index + 1] - meanY
+            val targetX = target[index] - centerX
+            val targetY = target[index + 1] - centerY
+            dot += sourceX * targetX + sourceY * targetY
+            cross += sourceX * targetY - sourceY * targetX
+            energy += sourceX * sourceX + sourceY * sourceY
         }
         require(energy > 0.0) { "face_landmarks_invalid" }
-        val a = dot / energy
-        val b = cross / energy
-        // Provisional quality gates: reject extreme roll (>~35 degrees) or a poor landmark fit.
-        require(a > 0.0 && abs(b) <= 0.70 * a) { "face_pose_invalid" }
-        for (i in points.indices step 2) {
-            val x = points[i] - sx
-            val y = points[i + 1] - sy
-            val ex = a * x - b * y + dx - target[i]
-            val ey = b * x + a * y + dy - target[i + 1]
-            require(ex * ex + ey * ey <= 7.0 * 7.0) { "face_pose_invalid" }
+        val scale = dot / energy
+        val skew = cross / energy
+        require(scale > 0.0 && abs(skew) <= 0.70 * scale) { "face_pose_invalid" }
+        for (index in points.indices step 2) {
+            val sourceX = points[index] - meanX
+            val sourceY = points[index + 1] - meanY
+            val errorX = scale * sourceX - skew * sourceY + centerX - target[index]
+            val errorY = skew * sourceX + scale * sourceY + centerY - target[index + 1]
+            require(errorX * errorX + errorY * errorY <= 7.0 * 7.0) { "face_pose_invalid" }
         }
-        val determinant = a * a + b * b
-        val ia = a / determinant
-        val ib = -b / determinant
-        return Similarity(ia, ib, sx - ia * dx + ib * dy, sy - ib * dx - ia * dy)
+    }
+
+    private fun samplingTransform(points: FloatArray): Similarity {
+        var meanX = 0f
+        var meanY = 0f
+        for (index in points.indices step 2) {
+            meanX += points[index]
+            meanY += points[index + 1]
+        }
+        meanX /= POINTS.toFloat()
+        meanY /= POINTS.toFloat()
+
+        var dot = 0.0
+        var cross = 0.0
+        var energy = 0.0
+        for (index in points.indices step 2) {
+            val sourceX = points[index] - meanX
+            val sourceY = points[index + 1] - meanY
+            val targetX = target[index] - TARGET_MEAN_X
+            val targetY = target[index + 1] - TARGET_MEAN_Y
+            dot += (sourceX * targetX).toDouble() + (sourceY * targetY).toDouble()
+            cross += (sourceX * targetY).toDouble() - (sourceY * targetX).toDouble()
+            energy += (sourceX * sourceX).toDouble() + (sourceY * sourceY).toDouble()
+        }
+        require(energy > 0.0) { "face_landmarks_invalid" }
+        val scale = dot / energy
+        val skew = cross / energy
+        val determinant = scale * scale + skew * skew
+        require(determinant.isFinite() && determinant > 0.0) { "face_landmarks_invalid" }
+        val inverseScale = scale / determinant
+        val inverseSkew = -skew / determinant
+        return Similarity(
+            inverseScale,
+            inverseSkew,
+            meanX.toDouble() - inverseScale * TARGET_MEAN_X + inverseSkew * TARGET_MEAN_Y,
+            meanY.toDouble() - inverseSkew * TARGET_MEAN_X - inverseScale * TARGET_MEAN_Y,
+        )
     }
 
     // Bilinear interpolation on the OpenCV INTER_LINEAR 1/32-pixel grid, zero outside the frame.
-    private fun sample(frame: FaceFrameInput, x: Double, y: Double, tensor: FloatArray, index: Int) {
-        val left = floor(x).toInt()
-        val top = floor(y).toInt()
-        val fx = ((x - left) * 32).roundToInt()
-        val fy = ((y - top) * 32).roundToInt()
+    private fun sample(frame: FaceFrameInput, gridX: Int, gridY: Int, tensor: FloatArray, index: Int) {
+        val left = gridX shr 5
+        val top = gridY shr 5
+        val fx = gridX and 31
+        val fy = gridY and 31
         fun pixel(u: Int, v: Int, channel: Int): Int {
             if (u !in 0 until frame.width || v !in 0 until frame.height) return 0
             return frame.rgb[(v * frame.width + u) * 3 + channel].toInt() and 255

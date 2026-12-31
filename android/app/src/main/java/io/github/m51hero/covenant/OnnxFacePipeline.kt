@@ -73,7 +73,7 @@ internal class OnnxFacePipeline private constructor(
     }
 
     companion object {
-        val CONTRACT = "yunet-bgr640-top-left-sface-rgb112-similarity-l2-v1/" +
+        val CONTRACT = "yunet-bgr640-top-left-sface-rgb112-similarity-l2-v2/" +
             FaceModelCatalog.YUNET.sha256 + "/" + FaceModelCatalog.SFACE.sha256
 
         private val detectorShapes = buildMap {

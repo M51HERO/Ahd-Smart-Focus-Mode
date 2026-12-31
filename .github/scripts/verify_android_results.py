@@ -28,6 +28,7 @@ REQUIRED_TESTS_BY_CLASS = {
         "rejectsInvalidUriAndLengthsBeforeAnyWrite",
     },
     "io.github.m51hero.covenant.FaceIdentityStoreTest": {
+        "alignmentV2RejectsV1GalleryButPreservesItUntilDelayedConfirmation",
         "interchangeableGuardBackendRequiresMatchingGalleryAndClosesRejectedPipeline",
         "encryptedOwnerTemplateProducesOwnerAndNotOwnerDecisions",
         "missingOrInvalidEmbeddingIsUnverifiable",
