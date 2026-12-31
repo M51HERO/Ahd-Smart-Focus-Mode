@@ -132,7 +132,7 @@ class MainActivity : ComponentActivity() {
                 CovenantScreen(
                     state, faceStatus, capture != null, capturing, enrolled, ::onCaptureChanged,
                     ::enableAdmin, ::lockNow, { startGuardian() }, { startGuardian(withCamera = true) }, ::stopGuardian, ::startCameraPreview,
-                    ::stopCameraPreview, ::onCameraError, ::verifyOwnerFace, ::enrollOwnerFace, ::refresh, phoneBridge,
+                    ::stopCameraPreview, ::onCameraError, ::verifyOwnerFace, ::studyProbe, ::enrollOwnerFace, ::refresh, phoneBridge,
                     modelFeedback, importing, { modelPicker.launch(arrayOf("*/*")) },
                     calibrating, report, ::toggleCalibration, appearance, ::setDisplayLanguage, ::setDisplayAppearance,
                     removalStatus, changingRemoval, ::changeRemoval,
@@ -366,7 +366,7 @@ class MainActivity : ComponentActivity() {
         return language.text("تم قبول ${enrollment.count} من ${FaceEnrollment.REQUIRED} عينة. $instruction واضغط تسجيل المالك لكل عينة.", "Accepted ${enrollment.count} of ${FaceEnrollment.REQUIRED} samples. $instruction and tap Enroll owner for each sample.")
     }
 
-    private fun requestFace(onSuccess: (FloatArray) -> Unit) {
+    private fun requestFace(onFailure: (() -> Unit)? = null, onSuccess: (FloatArray) -> Unit) {
         val session = capture ?: return
         if (capturing || !cameraPreviewActive) return
         capturing = true
@@ -385,9 +385,19 @@ class MainActivity : ComponentActivity() {
                     else -> language.text("تعذّر تحليل اللقطة", "Could not analyze the capture")
                 }
                 faceStatus = language.text("غير قابلة للتحقق. $hint.", "Could not verify. $hint.") + if (!enrolled) " " + enrollmentPrompt() else ""
-                record("face_capture:UNVERIFIABLE")
+                if (onFailure == null) record("face_capture:UNVERIFIABLE") else onFailure()
             }
             refresh()
+        }
+    }
+
+    private fun studyProbe(accept: (FaceVerification) -> Unit) {
+        if (!BuildConfig.DEBUG || !enrolled || calibrating) return
+        requestFace(onFailure = { accept(FaceVerification(FaceDecision.UNVERIFIABLE, reason = "capture_failed")) }) { embedding ->
+            val result = faceStore.verifyOwner(embedding)
+            faceStatus = if (result.decision == FaceDecision.UNVERIFIABLE) faceStatusText(result)
+                else language.text("احتُسبت المقارنة للمعايرة فقط.", "Comparison counted for calibration only.")
+            accept(result)
         }
     }
 
@@ -531,6 +541,7 @@ private fun CovenantScreen(
     stopCamera: () -> Unit,
     cameraError: (String) -> Unit,
     verifyOwnerFace: () -> Unit,
+    studyProbe: ((FaceVerification) -> Unit) -> Unit,
     enrollOwnerFace: () -> Unit,
     refresh: () -> Unit,
     phoneBridge: PhoneBridgeRuntime,
@@ -635,6 +646,7 @@ private fun CovenantScreen(
                                             Text(if (calibrating) language.text("إيقاف اختبار الحضور", "Stop presence test") else language.text("اختبار الحضور لدقيقة دون قفل", "Run a one-minute presence test without locking"))
                                         }
                                         if (report != null) CalibrationSummary(report)
+                                        ThresholdPanel(capturing, studyProbe)
                                     }
                                     if (state.cameraPreviewActive) CameraPreview(
                                         modifier = Modifier.fillMaxWidth().height(220.dp),
@@ -684,6 +696,7 @@ private fun CovenantScreen(
                         if (BuildConfig.DEBUG) item {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(language.text("نماذج الوجه المحلية", "Local face models"), style = MaterialTheme.typography.titleMedium)
+                                ModelLicenseNotices()
                                 Text(language.text("للاختبار فقط. اختر معًا ملفَي ONNX المصرّح لك باستخدامهما، YuNet 2023mar وSFace 2021dec. يُحفظان على هذا الجهاز فقط.", "Testing only. Select the YuNet 2023mar and SFace 2021dec ONNX files you are authorized to use. They are stored only on this device."))
                                 OutlinedButton(importPair, Modifier.fillMaxWidth(), enabled = !importing && !cameraGuard.enabled) { Text(language.text("استيراد YuNet وSFace", "Import YuNet and SFace")) }
                                 if (modelFeedback.isNotBlank()) Text(modelFeedback)

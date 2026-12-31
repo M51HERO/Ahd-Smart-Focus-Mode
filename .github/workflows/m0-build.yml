@@ -126,11 +126,19 @@ jobs:
           cache-read-only: ${{ inputs.validation_only || (github.event.repository != null && github.ref_name != github.event.repository.default_branch) }}
       - name: Build Android test app
         run: gradle --no-daemon -p android :app:assembleDebug
-      - name: Ensure public test APK has no bundled face weights
+      - name: Verify model license notices and exclude face weights from test APK
         run: |
           python3 - <<'PY'
+          import hashlib
           import zipfile
           with zipfile.ZipFile('android/app/build/outputs/apk/debug/app-debug.apk') as apk:
+              notices = {
+                  'YuNet-MIT.txt': 'c83b8120c50ccbd4c4f96edf53141bdd566ebb8f8e9227e415326aa1b1aba958',
+                  'SFace-Apache-2.0.txt': 'cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30',
+              }
+              for name, digest in notices.items():
+                  if hashlib.sha256(apk.read('assets/model-licenses/' + name)).hexdigest() != digest:
+                      raise SystemExit(f'Unexpected license notice: {name}')
               if any(name.lower().endswith('.onnx') or name.lower().startswith('assets/face/') for name in apk.namelist()):
                   raise SystemExit('Unexpected face model assets in test APK')
           PY

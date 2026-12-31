@@ -25,8 +25,8 @@ data class FaceModelArtifact(
 }
 
 /**
- * Pinned model metadata. The binaries are intentionally not bundled while upstream
- * training-data provenance and redistribution questions remain unanswered.
+ * The upstream licenses cover the model directories. The project still requires
+ * training provenance review before using or distributing the pinned weights.
  */
 object FaceModelCatalog {
     const val UPSTREAM_REPOSITORY = "opencv/opencv_zoo"
