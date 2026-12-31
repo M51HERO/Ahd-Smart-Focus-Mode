@@ -4,6 +4,29 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class GuardianEligibilityTest {
+    @Test fun customUnlockCooldownMatchesTrialGateAtBoundary() {
+        val timing = GuardianTiming(45, 5)
+        val session = GuardianSession(timing).apply { onUnlocked(1000L) }
+        assertEquals(0L, timing.remainingCooldown(null, 5000L))
+        assertEquals(1L, timing.remainingCooldown(1000L, 45_999L))
+        assertNull(session.beginFrame(45_999L, true))
+        assertEquals(0L, timing.remainingCooldown(1000L, 46_000L))
+        val recommendations = (46_000L..53_000L step 200L).filter { time ->
+            val frame = checkNotNull(session.beginFrame(time, true))
+            session.finishFrame(frame, true, FaceDecision.OWNER, time + 10) == true
+        }
+        assertEquals(listOf(51_800L), recommendations)
+    }
+
+    @Test fun timingRejectsUnsupportedStepsAndOutOfRangeSeconds() {
+        assertEquals(30_000L, GuardianTiming().cooldownMs)
+        assertEquals(20_000L, GuardianTiming().presenceMs)
+        assertThrows(IllegalArgumentException::class.java) { GuardianTiming(0, 5) }
+        assertThrows(IllegalArgumentException::class.java) { GuardianTiming(65, 10) }
+        assertThrows(IllegalArgumentException::class.java) { GuardianTiming(30, 21) }
+        assertThrows(IllegalArgumentException::class.java) { GuardianTiming(30, 60) }
+    }
+
     @Test fun screenScheduleExemptionAndStorageIndependentlyPreventAnalysis() {
         val allowed = GuardianEligibility(true, false, true, true, null)
         assertTrue(allowed.allowsAnalysis(999L))

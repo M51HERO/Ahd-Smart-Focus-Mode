@@ -200,6 +200,25 @@ class GuardianRuntimeTest {
     }
 
     @Test
+    fun heartbeatNotificationStopsWithoutStartingCameraOrLeavingMonitoringEnabled() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            compose.onNodeWithText("بدء الحراسة").performScrollTo().performClick()
+            awaitCondition("Missing guard stop action", condition = {
+                notifications.activeNotifications.any { it.id == SERVICE_NOTIFICATION_ID && !it.notification.actions.isNullOrEmpty() }
+            })
+            assertEquals(CameraGuardState.OFF, HeartbeatService.cameraState.value)
+            val notification = notifications.activeNotifications.single { it.id == SERVICE_NOTIFICATION_ID }.notification
+            notification.actions.single().actionIntent.send()
+            awaitCondition("Notification stop did not shut down the service", condition = {
+                !prefs.getBoolean(MainActivity.KEY_SERVICE_RUNNING, true) &&
+                    !prefs.getBoolean(MainActivity.KEY_MONITOR_ENABLED, true) &&
+                    notifications.activeNotifications.none { it.id == SERVICE_NOTIFICATION_ID }
+            })
+            assertFalse(HeartbeatMonitorWorker.checkForStaleHeartbeat(context))
+        }
+    }
+
+    @Test
     fun freshHeartbeatKeepsGuardianRunningWithoutAStaleAlert() {
         assertTrue(prefs.edit().putBoolean(MainActivity.KEY_MONITOR_ENABLED, true).commit())
         HeartbeatMonitorWorker.recordHeartbeat(context)

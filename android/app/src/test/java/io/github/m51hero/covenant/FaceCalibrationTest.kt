@@ -11,6 +11,13 @@ class FaceCalibrationTest {
     private fun FaceCalibration.record(begin: Long, end: Long, result: FaceVerification) =
         checkNotNull(record(checkNotNull(beginSample(begin)), end, result, stillEligible = true))
 
+    @Test fun trialUsesActivePresenceNotPendingOrDefaultDuration() {
+        val schedule = ProtectionSchedule(presence = TimerSetting(10, 45, 43_200_000L))
+        val trial = FaceCalibration(0, schedule.timing)
+        for (time in 0L..10_600L step 200L) assertNull(trial.record(time, time + 5, owner).recommendedMs)
+        assertEquals(10_805L, trial.record(10_800, 10_805, owner).recommendedMs)
+    }
+
     @Test fun trialRejectsBurstsAndStopsAfterOneMinute() {
         val trial = FaceCalibration(5000)
         assertNull(trial.beginSample(4999))

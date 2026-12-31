@@ -1,7 +1,7 @@
 package io.github.m51hero.covenant
 
 /** In-memory temporal policy. A true result is a recommendation, never a device action. */
-internal class GuardianPresence {
+internal class GuardianPresence(private val timing: GuardianTiming = GuardianTiming()) {
     private data class Sample(val time: Long, val decision: FaceDecision)
 
     private val samples = ArrayDeque<Sample>()
@@ -14,7 +14,7 @@ internal class GuardianPresence {
     fun onManualUnlock(elapsedMs: Long) {
         resetObservations()
         lastTime = elapsedMs
-        cooldownUntil = elapsedMs + COOLDOWN_MS
+        cooldownUntil = elapsedMs + timing.cooldownMs
     }
 
     /** Supply elapsedRealtime and sample at approximately five frames per second. */
@@ -23,7 +23,7 @@ internal class GuardianPresence {
         if (elapsedMs < 0 || (previous != null && elapsedMs < previous)) {
             resetObservations()
             // A new clock epoch cannot preserve a partial positive result or remaining cooldown.
-            cooldownUntil = if (elapsedMs >= 0) elapsedMs + COOLDOWN_MS else null
+            cooldownUntil = if (elapsedMs >= 0) elapsedMs + timing.cooldownMs else null
             lastTime = elapsedMs.takeIf { it >= 0 }
             return false
         }
@@ -57,7 +57,7 @@ internal class GuardianPresence {
 
         lastOwner = elapsedMs
         val began = presenceSince ?: elapsedMs.also { presenceSince = it }
-        if (!recommended && elapsedMs - began >= PRESENCE_MS) {
+        if (!recommended && elapsedMs - began >= timing.presenceMs) {
             recommended = true
             return true
         }
@@ -72,8 +72,6 @@ internal class GuardianPresence {
     }
 
     companion object {
-        const val COOLDOWN_MS = 30_000L
-        const val PRESENCE_MS = 20_000L
         const val MAX_GAP_MS = 2_000L
         const val WINDOW_MS = 2_000L
         private const val MIN_FRAME_SPACING_MS = 125L

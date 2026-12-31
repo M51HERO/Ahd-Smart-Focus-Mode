@@ -1,6 +1,10 @@
 package io.github.m51hero.covenant
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
 import java.security.SecureRandom
@@ -33,6 +37,20 @@ internal class PhoneBridgeRuntime private constructor(context: Context) {
     private val mutableStatus = MutableStateFlow(PhoneBridgeStatus())
     val status = mutableStatus.asStateFlow()
 
+    @Volatile var lastUnlockMs: Long? = null
+        private set
+
+    init {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                if (intent.action == Intent.ACTION_USER_PRESENT) lastUnlockMs = SystemClock.elapsedRealtime()
+            }
+        }
+        val filter = IntentFilter(Intent.ACTION_USER_PRESENT)
+        if (Build.VERSION.SDK_INT >= 33) app.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        else app.registerReceiver(receiver, filter)
+    }
+
     suspend fun refresh() = run { publish(connectedCode()) }
 
     suspend fun changeHours(hours: ProtectionHours?) = run {
@@ -42,6 +60,16 @@ internal class PhoneBridgeRuntime private constructor(context: Context) {
 
     suspend fun changeQuota(quota: Int) = run {
         store.changeQuota(quota, now())
+        publish(connectedCode())
+    }
+
+    suspend fun changeTimer(timer: GuardianTimer, seconds: Int) = run {
+        store.changeTimer(timer, seconds, now())
+        publish(connectedCode())
+    }
+
+    suspend fun cancelTimer(timer: GuardianTimer) = run {
+        store.cancelTimer(timer, now())
         publish(connectedCode())
     }
 
@@ -90,6 +118,7 @@ internal class PhoneBridgeRuntime private constructor(context: Context) {
         val decision = store.apply(request, response, now())
         val pending = store.pendingAck(pair.pairId)
         if (pending != null) {
+            publish(BridgeSyncCode.ACK_PENDING)
             val ack = sign(pair, "ack", buildJsonObject {
                 put("manifestHash", pending.hash)
                 put("ackSequence", JsonPrimitive(pending.responseSequence))

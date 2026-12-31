@@ -10,7 +10,7 @@ public partial class SettingsWindow : Window
     private readonly Action<Window> _openPairing;
     private bool _updating;
 
-    internal SettingsWindow(Action preferencesChanged, Action<Window> openPairing)
+    internal SettingsWindow(Action preferencesChanged, Action<Window> openPairing, bool startupEnabled)
     {
         _preferencesChanged = preferencesChanged;
         _openPairing = openPairing;
@@ -19,7 +19,7 @@ public partial class SettingsWindow : Window
         UpdateChoices();
         LanguageSelector.SelectedIndex = AppLocalization.IsRightToLeft ? 0 : 1;
         AppearanceSelector.SelectedIndex = Appearance.Mode switch { AppearanceMode.Light => 1, AppearanceMode.Dark => 2, _ => 0 };
-        StartupCheckBox.IsChecked = StartupRegistration.IsEnabled;
+        StartupCheckBox.IsChecked = startupEnabled;
         ApplyLocalization();
         _updating = false;
         LanguageSelector.SelectionChanged += LanguageSelector_SelectionChanged;

@@ -2,6 +2,7 @@ package io.github.m51hero.covenant
 
 import android.Manifest
 import android.app.KeyguardManager
+import android.app.NotificationManager
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
@@ -91,7 +92,7 @@ class MainActivity : ComponentActivity() {
     private var modelFeedback by mutableStateOf("")
     private var importing by mutableStateOf(false)
     private val modelPicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (!BuildConfig.DEBUG || importing || uris.isEmpty()) return@registerForActivityResult
+        if (!BuildConfig.DEBUG || importing || uris.isEmpty() || HeartbeatService.cameraState.value.enabled) return@registerForActivityResult
         if (uris.size != 2 || uris.any { it.scheme != "content" }) {
             modelFeedback = language.text("اختر ملفَي YuNet وSFace معًا.", "Select both the YuNet and SFace files.")
             return@registerForActivityResult
@@ -130,7 +131,7 @@ class MainActivity : ComponentActivity() {
             CovenantTheme(language, appearance) {
                 CovenantScreen(
                     state, faceStatus, capture != null, capturing, enrolled, ::onCaptureChanged,
-                    ::enableAdmin, ::lockNow, ::startGuardian, ::stopGuardian, ::startCameraPreview,
+                    ::enableAdmin, ::lockNow, { startGuardian() }, { startGuardian(withCamera = true) }, ::stopGuardian, ::startCameraPreview,
                     ::stopCameraPreview, ::onCameraError, ::verifyOwnerFace, ::enrollOwnerFace, ::refresh, phoneBridge,
                     modelFeedback, importing, { modelPicker.launch(arrayOf("*/*")) },
                     calibrating, report, ::toggleCalibration, appearance, ::setDisplayLanguage, ::setDisplayAppearance,
@@ -214,13 +215,29 @@ class MainActivity : ComponentActivity() {
         refresh()
     }
 
-    private fun startGuardian() {
+    private fun startGuardian(withCamera: Boolean = false) {
+        if (withCamera && (!BuildConfig.DEBUG || cameraPreviewActive || importing || !enrolled ||
+                HeartbeatService.cameraState.value.enabled || state.running)) return
         val missing = if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             arrayOf(Manifest.permission.POST_NOTIFICATIONS)
         } else emptyArray()
-        if (missing.isNotEmpty()) { requestPermissions(missing, REQUEST_PERMISSIONS); return }
+        if (missing.isNotEmpty()) {
+            requestPermissions(missing, if (withCamera) REQUEST_SCHEDULED_NOTIFICATIONS else REQUEST_PERMISSIONS)
+            return
+        }
         try {
-            ContextCompat.startForegroundService(this, Intent(this, HeartbeatService::class.java))
+            val service = Intent(this, HeartbeatService::class.java)
+            if (withCamera) {
+                val notifications = getSystemService(NotificationManager::class.java)
+                if (!notifications.areNotificationsEnabled() ||
+                    notifications.getNotificationChannel(HeartbeatService.CHANNEL_ID)?.importance == NotificationManager.IMPORTANCE_NONE ||
+                    checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                    faceStatus = language.text("اسمح بالكاميرا وإشعارات الخدمة ثم أعد المحاولة.", "Allow camera and service notifications, then retry.")
+                    return
+                }
+                service.action = HeartbeatService.ACTION_CAMERA
+            }
+            ContextCompat.startForegroundService(this, service)
             prefs.edit().putBoolean(KEY_MONITOR_ENABLED, true).apply()
             record("service_start_requested")
         } catch (error: IllegalStateException) {
@@ -234,7 +251,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startCameraPreview() {
-        if (importing) return
+        if (importing || HeartbeatService.cameraState.value.enabled) return
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.CAMERA), REQUEST_CAMERA_PERMISSION)
             return
@@ -290,14 +307,24 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             phoneBridge.refresh()
             if (capture !== session) return@launch
+            val timing = phoneBridge.status.value.guard.schedule.timing
+            val lastUnlock = phoneBridge.lastUnlockMs
+            val remaining = timing.remainingCooldown(lastUnlock, SystemClock.elapsedRealtime())
+            if (remaining > 0) {
+                val seconds = (remaining + 999) / 1000
+                finishCalibration(language.text("انتظر $seconds ثانية بعد فتح الهاتف ثم أعد المحاولة.",
+                    "Wait $seconds seconds after unlocking, then try again."))
+                return@launch
+            }
             val power = getSystemService(PowerManager::class.java)
             val keyguard = getSystemService(KeyguardManager::class.java)
             val allowed = {
                 val status = phoneBridge.status.value
                 val now = System.currentTimeMillis()
-                GuardianEligibility(power.isInteractive, keyguard.isDeviceLocked,
-                    status.code != BridgeSyncCode.STORAGE_FAILED, status.guard.protects(now),
-                    status.guard.expiry).allowsAnalysis(now)
+                phoneBridge.lastUnlockMs == lastUnlock && status.guard.schedule.timing == timing &&
+                    GuardianEligibility(power.isInteractive, keyguard.isDeviceLocked,
+                        status.code != BridgeSyncCode.STORAGE_FAILED, status.guard.protects(now),
+                        status.guard.expiry).allowsAnalysis(now)
             }
             if (!allowed()) {
                 val status = phoneBridge.status.value
@@ -312,7 +339,7 @@ class MainActivity : ComponentActivity() {
             }
             calibrating = true
             faceStatus = language.text("اختبار حضور مرئي لمدة دقيقة. لن يُقفل الجهاز.", "One-minute visible presence test. The device will remain unlocked.")
-            session.calibrate(faceStore, allowed, { report = it }) { reason ->
+            session.calibrate(faceStore, timing, allowed, { report = it }) { reason ->
                 finishCalibration(when (reason) {
                     TrialStop.INELIGIBLE -> language.text("توقف الاختبار بسبب الجدول أو الإعفاء أو تغيّر حالة الجهاز",
                         "The test stopped because protection hours, an exemption, or device state changed")
@@ -398,13 +425,19 @@ class MainActivity : ComponentActivity() {
     override fun onRequestPermissionsResult(code: Int, permissions: Array<String>, results: IntArray) {
         super.onRequestPermissionsResult(code, permissions, results)
         if (code == REQUEST_CAMERA_PERMISSION) {
-            if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+            if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED && !HeartbeatService.cameraState.value.enabled) {
                 cameraPreviewActive = true
                 record("camera_permission_granted")
             } else {
                 record("camera_permission_denied_or_cancelled")
             }
             refresh()
+            return
+        }
+        if (code == REQUEST_SCHEDULED_NOTIFICATIONS) {
+            faceStatus = if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED)
+                language.text("تم السماح بالإشعارات. ابدأ الاختبار المجدول عندما تكون جاهزًا.", "Notifications allowed. Start the scheduled test when ready.")
+            else language.text("لا يمكن بدء الاختبار المجدول دون إشعار ظاهر.", "The scheduled test requires a visible notification.")
             return
         }
         if (code != REQUEST_PERMISSIONS) return
@@ -437,7 +470,7 @@ class MainActivity : ComponentActivity() {
         val events = prefs.getString(KEY_EVENTS, "").orEmpty().lines().filter(String::isNotBlank).takeLast(MAX_EVENTS)
         return GuardianState(
             manager.isAdminActive(admin),
-            prefs.getBoolean(KEY_SERVICE_RUNNING, false),
+            HeartbeatService.running && prefs.getBoolean(KEY_SERVICE_RUNNING, false),
             checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED,
             cameraPreviewActive,
             if (heartbeat == 0L) null else DateFormat.getDateTimeInstance().format(Date(heartbeat)),
@@ -466,6 +499,7 @@ class MainActivity : ComponentActivity() {
         const val MONITOR_WORK = "covenant_heartbeat_monitor"
         private const val REQUEST_PERMISSIONS = 1001
         private const val REQUEST_CAMERA_PERMISSION = 1002
+        private const val REQUEST_SCHEDULED_NOTIFICATIONS = 1003
         private const val MAX_EVENTS = 40
         private const val TAG = "CovenantGuardian"
     }
@@ -491,6 +525,7 @@ private fun CovenantScreen(
     enableAdmin: () -> Unit,
     lockNow: () -> Unit,
     start: () -> Unit,
+    startScheduledTest: () -> Unit,
     stop: () -> Unit,
     startCamera: () -> Unit,
     stopCamera: () -> Unit,
@@ -514,6 +549,7 @@ private fun CovenantScreen(
 ) {
     val language = LocalCovenantLanguage.current
     val bridgeStatus by phoneBridge.status.collectAsState()
+    val cameraGuard by HeartbeatService.cameraState.collectAsState()
     val scope = rememberCoroutineScope()
     var tab by rememberSaveable { mutableStateOf(CovenantTab.GUARD) }
     var syncing by remember { mutableStateOf(false) }
@@ -552,18 +588,20 @@ private fun CovenantScreen(
                                 Text(language.text("حالة الحراسة", "Guard status"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                                 Text(language.text("صلاحية قفل الجهاز: ", "Device admin: ") + if (state.admin) language.text("مفعّل", "Enabled") else language.text("يحتاج تفعيل", "Setup required"))
                                 Text(language.text("الخدمة: ", "Service: ") + if (state.running) language.text("تعمل", "Running") else language.text("متوقفة", "Stopped"))
-                                Text(language.text("خدمة النبضة والمزامنة لا تشغّل الكاميرا أو القفل التلقائي.", "Heartbeat and sync do not start the camera or lock the device automatically."), style = MaterialTheme.typography.bodySmall)
+                                Text(if (cameraGuard == CameraGuardState.OFF && !state.running)
+                                    language.text("بدء الحراسة يشغّل النبضة والمزامنة فقط.", "Start guard runs heartbeat and sync only.")
+                                    else cameraGuard.message(language), style = MaterialTheme.typography.bodySmall)
                                 Text(language.text("الكاميرا: ", "Camera: ") + if (state.cameraReady) language.text("إذن متاح", "Permission granted") else language.text("تحتاج إذن", "Permission required"))
                                 Text(language.text("آخر نبضة: ", "Last heartbeat: ") + (state.heartbeat ?: language.text("لم تصل نبضة بعد", "No heartbeat yet")))
                             } }
                         }
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Button(start, Modifier.fillMaxWidth()) { Text(language.text("بدء الحراسة", "Start guard")) }
+                                Button(start, Modifier.fillMaxWidth(), enabled = !state.running && !cameraGuard.enabled) { Text(language.text("بدء الحراسة", "Start guard")) }
                                 if (state.cameraPreviewActive) {
                                     OutlinedButton(stopCamera, Modifier.fillMaxWidth()) { Text(language.text("إيقاف الكاميرا المرئية", "Stop visible camera")) }
                                 } else {
-                                    Button(startCamera, Modifier.fillMaxWidth(), enabled = !importing) { Text(language.text("تشغيل الكاميرا المرئية", "Start visible camera")) }
+                                    Button(startCamera, Modifier.fillMaxWidth(), enabled = !importing && !cameraGuard.enabled) { Text(language.text("تشغيل الكاميرا المرئية", "Start visible camera")) }
                                 }
                                 OutlinedButton(stop, Modifier.fillMaxWidth()) { Text(language.text("إيقاف الحراسة", "Stop guard")) }
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -577,7 +615,11 @@ private fun CovenantScreen(
                                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text(language.text("هوية المالك", "Owner identity"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                                     Text(faceStatus)
-                                    Text(
+                                    if (BuildConfig.DEBUG && enrolled && !cameraGuard.enabled && !state.cameraPreviewActive) {
+                                        ScheduledGuardConsent(state.running, state.cameraReady, bridgeStatus.guard.schedule.hours != null,
+                                            !importing && !changingRemoval, startScheduledTest)
+                                    }
+                                    if (!cameraGuard.enabled) Text(
                                         when {
                                             !state.cameraPreviewActive -> language.text("شغّل الكاميرا المرئية لفحص توفر النموذجين. لن يُقفل الجهاز تلقائيًا.", "Start the visible camera to check the models. The device will not lock automatically.")
                                             !facePipelineReady -> language.text("المعاينة فقط. يلزم تحميل نسختين موثّقتين من YuNet وSFace لتفعيل الالتقاط.", "Preview only. Import verified copies of YuNet and SFace to enable capture.")
@@ -634,7 +676,7 @@ private fun CovenantScreen(
                                 }
                             }
                         }
-                        item { PhoneBridgeSetup(phoneBridge, onScanStarted = { if (state.cameraPreviewActive) stopCamera() }) }
+                        item { PhoneBridgeSetup(phoneBridge, cameraAvailable = !cameraGuard.enabled, onScanStarted = { if (state.cameraPreviewActive) stopCamera() }) }
                         if (enrolled || removalStatus == RemovalStatus.DELETED) item {
                             OwnerRemovalSettings(removalStatus, changingRemoval, changeRemoval)
                         }
@@ -643,7 +685,7 @@ private fun CovenantScreen(
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(language.text("نماذج الوجه المحلية", "Local face models"), style = MaterialTheme.typography.titleMedium)
                                 Text(language.text("للاختبار فقط. اختر معًا ملفَي ONNX المصرّح لك باستخدامهما، YuNet 2023mar وSFace 2021dec. يُحفظان على هذا الجهاز فقط.", "Testing only. Select the YuNet 2023mar and SFace 2021dec ONNX files you are authorized to use. They are stored only on this device."))
-                                OutlinedButton(importPair, Modifier.fillMaxWidth(), enabled = !importing) { Text(language.text("استيراد YuNet وSFace", "Import YuNet and SFace")) }
+                                OutlinedButton(importPair, Modifier.fillMaxWidth(), enabled = !importing && !cameraGuard.enabled) { Text(language.text("استيراد YuNet وSFace", "Import YuNet and SFace")) }
                                 if (modelFeedback.isNotBlank()) Text(modelFeedback)
                             }
                         }

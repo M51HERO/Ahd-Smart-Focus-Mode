@@ -12,7 +12,7 @@ namespace Covenant;
 
 public partial class MainWindow : Window
 {
-    private readonly TaskStore _store = new();
+    private readonly TaskStore _store;
     private readonly ObservableCollection<CovenantTask> _allTasks = new();
     private readonly ObservableCollection<CovenantTask> _visibleTasks = new();
     private DateOnly _tomorrow = DateOnly.FromDateTime(DateTime.Now).AddDays(1);
@@ -27,8 +27,11 @@ public partial class MainWindow : Window
 
     public ObservableCollection<CovenantTask> VisibleTasks => _visibleTasks;
 
-    public MainWindow()
+    public MainWindow() : this(new TaskStore()) { }
+
+    internal MainWindow(TaskStore store)
     {
+        _store = store;
         InitializeComponent();
         DataContext = this;
         _commitmentTimer.Tick += (_, _) => RefreshCommitment();
@@ -114,7 +117,7 @@ public partial class MainWindow : Window
             RefreshTasks();
             RefreshHistory();
             if (System.Windows.Application.Current is App app) app.RefreshTrayLanguage();
-        }, OpenPairingWindow) { Owner = this };
+        }, OpenPairingWindow, StartupRegistration.IsEnabled) { Owner = this };
         settings.ShowDialog();
     }
 

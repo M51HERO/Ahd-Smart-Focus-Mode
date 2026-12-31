@@ -17,11 +17,12 @@ internal class ManualFaceCapture {
     private val requests = ManualFrameRequests()
     private class Trial(
         val store: FaceIdentityStore,
+        timing: GuardianTiming,
         val allowed: () -> Boolean,
         val update: (CalibrationReport) -> Unit,
         val stopped: (TrialStop) -> Unit,
     ) {
-        val calibration = FaceCalibration(SystemClock.elapsedRealtime())
+        val calibration = FaceCalibration(SystemClock.elapsedRealtime(), timing)
         var skipBufferedFrame = true
     }
     @Volatile private var trial: Trial? = null
@@ -47,11 +48,11 @@ internal class ManualFaceCapture {
     }
 
     fun calibrate(
-        store: FaceIdentityStore, allowed: () -> Boolean,
+        store: FaceIdentityStore, timing: GuardianTiming, allowed: () -> Boolean,
         update: (CalibrationReport) -> Unit, stopped: (TrialStop) -> Unit,
     ) {
         check(BuildConfig.DEBUG && !closed && active == null && pipeline.isReady)
-        val token = Trial(store, allowed, update, stopped)
+        val token = Trial(store, timing, allowed, update, stopped)
         active = token
         trial = token
         main.postDelayed({ endTrial(token, TrialStop.ENDED) }, token, FaceCalibration.DURATION_MS)
@@ -120,16 +121,6 @@ internal class ManualFaceCapture {
         main.post { finish(token, result) }
     }
 
-    private fun copyFrame(image: ImageProxy) = image.use {
-        val plane = it.planes.single()
-        require(plane.pixelStride == 4)
-        val crop = it.cropRect
-        FaceFrameInput.fromRgba8888(
-            plane.buffer, it.width, it.height, plane.rowStride, it.imageInfo.rotationDegrees,
-            crop.left, crop.top, crop.right, crop.bottom,
-        )
-    }
-
     private fun finish(token: Any, result: Result<FloatArray>) {
         if (active !== token) {
             result.getOrNull()?.fill(0f)
@@ -154,4 +145,14 @@ internal class ManualFaceCapture {
         worker.execute { pipeline.close() }
         worker.shutdown()
     }
+}
+
+internal fun copyFrame(image: ImageProxy) = image.use {
+    val plane = it.planes.single()
+    require(plane.pixelStride == 4)
+    val crop = it.cropRect
+    FaceFrameInput.fromRgba8888(
+        plane.buffer, it.width, it.height, plane.rowStride, it.imageInfo.rotationDegrees,
+        crop.left, crop.top, crop.right, crop.bottom,
+    )
 }

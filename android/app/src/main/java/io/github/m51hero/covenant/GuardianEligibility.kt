@@ -13,8 +13,8 @@ internal data class GuardianEligibility(
 }
 
 /** Analysis timing and recommendation state. No Android side effects. Confine to one worker. */
-internal class GuardianSession {
-    private val presence = GuardianPresence()
+internal class GuardianSession(private val timing: GuardianTiming = GuardianTiming()) {
+    private val presence = GuardianPresence(timing)
     private var inFlight: Frame? = null
     private var latestTime: Long? = null
     private var cooldownStarted: Long? = null
@@ -44,7 +44,7 @@ internal class GuardianSession {
             invalidate()
             return null
         }
-        if (cooldownStarted?.let { elapsedMs - it < GuardianPresence.COOLDOWN_MS } == true) return null
+        if (cooldownStarted?.let { elapsedMs - it < timing.cooldownMs } == true) return null
         return Frame(elapsedMs).also { inFlight = it }
     }
 

@@ -11,7 +11,7 @@ import java.util.Base64
 
 /** Durable, app-private bridge state. Pairing secrets belong only in PairingCredentialStore. */
 internal class PhoneBridgeStore(context: Context, databaseName: String = "phone_bridge.db") :
-    SQLiteOpenHelper(context.applicationContext, databaseName, null, 2) {
+    SQLiteOpenHelper(context.applicationContext, databaseName, null, 3) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE direction_state (pair_id TEXT NOT NULL, direction TEXT NOT NULL, sequence TEXT NOT NULL, PRIMARY KEY(pair_id, direction))")
@@ -22,11 +22,19 @@ internal class PhoneBridgeStore(context: Context, databaseName: String = "phone_
         db.execSQL("CREATE TABLE guard_state (id INTEGER PRIMARY KEY CHECK(id=1), zone TEXT, pending_zone TEXT, zone_after_wall INTEGER, zone_after_elapsed INTEGER, zone_boot INTEGER, wall INTEGER, elapsed INTEGER, boot INTEGER, exemption_expiry INTEGER)")
         db.execSQL("INSERT INTO guard_state (id) VALUES (1)")
         createSchedule(db)
+        createTimers(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        check(oldVersion == 1 && newVersion == 2)
-        createSchedule(db)
+        check(oldVersion in 1..2 && newVersion == 3)
+        if (oldVersion == 1) createSchedule(db)
+        createTimers(db)
+    }
+
+    private fun createTimers(db: SQLiteDatabase) {
+        for (timer in GuardianTimer.entries) {
+            db.execSQL("INSERT INTO protection(kind,active) VALUES (?,?)", arrayOf<Any>(timer.key, timer.defaultSeconds))
+        }
     }
 
     private fun createSchedule(db: SQLiteDatabase) {
@@ -83,7 +91,7 @@ internal class PhoneBridgeStore(context: Context, databaseName: String = "phone_
             maxOf(state.pendingWall, clock.wallMs + (state.pendingElapsed - clock.elapsedMs))
         }
         // maintainClock already applies a due change unless a frozen commitment prevents it.
-        BridgeGuardStatus(state.zone?.id, state.pendingZone?.id, state.expiry, schedule(db), planDay,
+        BridgeGuardStatus(state.zone?.id, state.pendingZone?.id, state.expiry, schedule(db, clock), planDay,
             pendingZoneDue = due, zoneWaitingForPlan = due != null && due <= clock.wallMs)
     }
 
@@ -100,9 +108,18 @@ internal class PhoneBridgeStore(context: Context, databaseName: String = "phone_
         else changeSetting(db, "quota", quota, quota > schedule(db).quota, clock)
     }
 
-    fun cancelSetting(hours: Boolean, clock: BridgeClock) = write { db ->
+    fun changeTimer(timer: GuardianTimer, seconds: Int, clock: BridgeClock) = write { db ->
         maintainClock(db, clock)
-        val kind = if (hours) "hours" else "quota"
+        if (!timer.accepts(seconds)) event(db, timer.key + "_rejected", clock)
+        else changeSetting(db, timer.key, seconds, seconds > schedule(db).timer(timer).active, clock)
+    }
+
+    fun cancelTimer(timer: GuardianTimer, clock: BridgeClock) = cancelSetting(timer.key, clock)
+
+    fun cancelSetting(hours: Boolean, clock: BridgeClock) = cancelSetting(if (hours) "hours" else "quota", clock)
+
+    private fun cancelSetting(kind: String, clock: BridgeClock) = write { db ->
+        maintainClock(db, clock)
         db.execSQL("UPDATE protection SET pending=NULL,after_wall=NULL,after_elapsed=NULL,boot=NULL WHERE kind=?", arrayOf(kind))
         event(db, kind + "_cancelled", clock)
     }
@@ -129,10 +146,19 @@ internal class PhoneBridgeStore(context: Context, databaseName: String = "phone_
         event(db, kind + if (delayed) "_scheduled" else "_applied", clock)
     }
 
-    private fun schedule(db: SQLiteDatabase): ProtectionSchedule {
-        val values = db.rawQuery("SELECT kind,active,pending,after_wall FROM protection", null).use { c ->
+    private fun schedule(db: SQLiteDatabase, clock: BridgeClock? = null): ProtectionSchedule {
+        val values = db.rawQuery("SELECT kind,active,pending,after_wall,after_elapsed FROM protection", null).use { c ->
             fun number(index: Int) = if (c.isNull(index)) null else c.getInt(index)
-            buildMap { while (c.moveToNext()) put(c.getString(0), Triple(number(1), number(2), if (c.isNull(3)) null else c.getLong(3))) }
+            buildMap {
+                while (c.moveToNext()) {
+                    val due = when {
+                        c.isNull(3) -> null
+                        clock == null -> c.getLong(3)
+                        else -> maxOf(c.getLong(3), clock.wallMs + (c.getLong(4) - clock.elapsedMs))
+                    }
+                    put(c.getString(0), Triple(number(1), number(2), due))
+                }
+            }
         }
         val days = db.rawQuery("SELECT day FROM exception_day", null).use { c ->
             buildSet { while (c.moveToNext()) add(LocalDate.parse(c.getString(0))) }
@@ -140,8 +166,14 @@ internal class PhoneBridgeStore(context: Context, databaseName: String = "phone_
         fun hours(v: Int?) = v?.takeUnless { it == DISABLED }?.let { ProtectionHours(it / 1440, it % 1440) }
         val h = values.getValue("hours")
         val q = values.getValue("quota")
+        fun timer(kind: GuardianTimer): TimerSetting {
+            val (active, pending, due) = values.getValue(kind.key)
+            check(active != null && kind.accepts(active) && (pending == null || kind.accepts(pending)))
+            return TimerSetting(active, pending, due)
+        }
         return ProtectionSchedule(hours(h.first), hours(h.second), requireNotNull(q.first), q.second, days,
-            disabling = h.second == DISABLED, hoursDue = h.third, quotaDue = q.third)
+            disabling = h.second == DISABLED, hoursDue = h.third, quotaDue = q.third,
+            cooldown = timer(GuardianTimer.COOLDOWN), presence = timer(GuardianTimer.PRESENCE))
     }
 
     private fun maintainSchedule(db: SQLiteDatabase, clock: BridgeClock, invalid: Boolean) {

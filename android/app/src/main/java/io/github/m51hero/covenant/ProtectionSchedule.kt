@@ -33,6 +33,33 @@ internal data class ProtectionHours(val start: Int, val end: Int) {
     }
 }
 
+internal enum class GuardianTimer(val key: String, val defaultSeconds: Int, val maximum: Int) {
+    COOLDOWN("cooldown", 30, 60),
+    PRESENCE("presence", 20, 55);
+
+    fun accepts(seconds: Int) = seconds in 5..maximum && seconds % 5 == 0
+}
+
+internal data class TimerSetting(val active: Int, val pending: Int? = null, val due: Long? = null)
+
+internal data class GuardianTiming(
+    val cooldownSeconds: Int = GuardianTimer.COOLDOWN.defaultSeconds,
+    val presenceSeconds: Int = GuardianTimer.PRESENCE.defaultSeconds,
+) {
+    init {
+        require(GuardianTimer.COOLDOWN.accepts(cooldownSeconds))
+        require(GuardianTimer.PRESENCE.accepts(presenceSeconds))
+    }
+
+    val cooldownMs get() = cooldownSeconds * 1000L
+    val presenceMs get() = presenceSeconds * 1000L
+
+    fun remainingCooldown(lastUnlockMs: Long?, nowMs: Long): Long {
+        if (lastUnlockMs == null) return 0L
+        return (cooldownMs - (nowMs - lastUnlockMs)).coerceIn(0L, cooldownMs)
+    }
+}
+
 internal data class ProtectionSchedule(
     val hours: ProtectionHours? = null,
     val pendingHours: ProtectionHours? = null,
@@ -42,7 +69,16 @@ internal data class ProtectionSchedule(
     val disabling: Boolean = false,
     val hoursDue: Long? = null,
     val quotaDue: Long? = null,
+    val cooldown: TimerSetting = TimerSetting(GuardianTimer.COOLDOWN.defaultSeconds),
+    val presence: TimerSetting = TimerSetting(GuardianTimer.PRESENCE.defaultSeconds),
 ) {
+    val timing = GuardianTiming(cooldown.active, presence.active)
+
+    fun timer(kind: GuardianTimer) = when (kind) {
+        GuardianTimer.COOLDOWN -> cooldown
+        GuardianTimer.PRESENCE -> presence
+    }
+
     fun protects(instant: Instant, zone: ZoneId): Boolean {
         val local = instant.atZone(zone)
         return local.toLocalDate() !in exceptions && hours?.contains(local.toLocalTime().toSecondOfDay() / 60) == true

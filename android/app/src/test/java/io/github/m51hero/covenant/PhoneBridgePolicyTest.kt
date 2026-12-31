@@ -39,6 +39,26 @@ class PhoneBridgePolicyTest {
         assertEquals("bridge_exemption_granted", result.event)
     }
 
+    @Test fun taskCompletionCancelsInFlightCameraEvidenceUntilLocalMidnight() {
+        val schedule = ProtectionSchedule(ProtectionHours(0, 0))
+        val guard = BridgeGuardStatus(zone.id, null, null, schedule)
+        fun window(state: BridgeGuardStatus, wall: Long) = GuardWindow.current(
+            state, wall, clock.elapsedMs, 0L, interactive = true, locked = false, healthy = true,
+        )
+        val before = checkNotNull(window(guard, clock.wallMs))
+        val session = ScheduledPresence(before)
+        for (time in 50_000L..70_600L step 200L) {
+            val frame = checkNotNull(session.begin(time, before))
+            assertFalse(session.finish(frame, before, FaceDecision.OWNER, time + 10))
+        }
+        val inFlight = checkNotNull(session.begin(70_800L, before))
+        val result = PhoneBridgePolicy.decide(pinned, reply(includeManifest = false, statuses = complete), clock, null)
+        val exempt = guard.copy(expiry = result.expiresAtEpochMs)
+        assertFalse(session.finish(inFlight, window(exempt, clock.wallMs + 20_810L), FaceDecision.OWNER, 70_810L))
+        assertNull(window(exempt, dayEnd - 1))
+        assertEquals(day.plusDays(1), window(exempt, dayEnd)?.day)
+    }
+
     @Test fun allRequiredTasksMustBeCompletedAndOptionalStatusesDoNotGrant() {
         for (statuses in listOf(
             """[{"id":"one","state":"completed"}]""",

@@ -1,8 +1,8 @@
 package io.github.m51hero.covenant
 
 /** One visible debug trial. No images, templates or per-frame history leave the analyzer. */
-internal class FaceCalibration(private val startedMs: Long) {
-    private val session = GuardianSession()
+internal class FaceCalibration(private val startedMs: Long, timing: GuardianTiming = GuardianTiming()) {
+    private val session = GuardianSession(timing)
     private var nextMs = startedMs
     private var owners = 0
     private var others = 0

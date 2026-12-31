@@ -6,6 +6,7 @@ import xml.etree.ElementTree as ET
 REQUIRED_TESTS_BY_CLASS = {
     "io.github.m51hero.covenant.GuardianRuntimeTest": {
         "guardianButtonsStartAndIntentionallyStopTheForegroundService",
+        "heartbeatNotificationStopsWithoutStartingCameraOrLeavingMonitoringEnabled",
         "mainActivityLaunchesWithAnAttachedContext",
         "tabsAndDisplayPreferencesSurviveRecreation",
         "mainActivityRecreatesAndLoadsPersistedHeartbeat",
@@ -42,6 +43,8 @@ REQUIRED_TESTS_BY_CLASS = {
         "streamingIntegrityCheckRejectsModifiedAndTruncatedBytes",
     },
     "io.github.m51hero.covenant.PhoneBridgeStoreTest": {
+        "timersUpgradeIndependentlyAndRespectBothDeadlines",
+        "timerRelaxationsRejectInvalidInputAndRestartOnClockChanges",
         "hoursPersistAndOnlyLoseCoverageAfterFullDelay",
         "planStatusUsesOnlyTodaysStoredCommitment",
         "rebootAndWallJumpRestartPendingRelaxations",

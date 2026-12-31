@@ -8,6 +8,8 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Automation.Peers;
+using System.Windows.Input;
 using Microsoft.Data.Sqlite;
 using Controls = System.Windows.Controls;
 
@@ -61,9 +63,19 @@ internal static class RuntimeSmokeCheck
             CheckTaskStore(checks);
             CheckPreferences(checks);
 
-            await CheckWindowAsync(application, "ar", "العهد", System.Windows.FlowDirection.RightToLeft, checks);
-            AppLocalization.SetLanguage("en");
-            await CheckWindowAsync(application, "en", "The Covenant", System.Windows.FlowDirection.LeftToRight, checks);
+            var folder = Directory.CreateTempSubdirectory("covenant-window-smoke-");
+            try
+            {
+                var store = new TaskStore(Path.Combine(folder.FullName, "tasks.db"));
+                await CheckWindowAsync(application, store, "ar", "العهد", System.Windows.FlowDirection.RightToLeft, checks);
+                AppLocalization.SetLanguage("en");
+                await CheckWindowAsync(application, store, "en", "The Covenant", System.Windows.FlowDirection.LeftToRight, checks);
+            }
+            finally
+            {
+                SqliteConnection.ClearAllPools();
+                folder.Delete(recursive: true);
+            }
             passed = true;
         }
         catch (Exception ex)
@@ -396,12 +408,12 @@ internal static class RuntimeSmokeCheck
     }
 
     private static async Task CheckWindowAsync(
-        App application, string language, string title, System.Windows.FlowDirection direction,
+        App application, TaskStore store, string language, string title, System.Windows.FlowDirection direction,
         ConcurrentQueue<CheckResult> checks)
     {
         var loaded = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var rendered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var window = new MainWindow();
+        var window = new MainWindow(store);
         application.MainWindow = window;
         window.Loaded += (_, _) => loaded.TrySetResult(true);
         window.ContentRendered += (_, _) => rendered.TrySetResult(true);
@@ -442,7 +454,7 @@ internal static class RuntimeSmokeCheck
 
     private static async Task CheckSettingsWindowAsync(MainWindow owner, string language, ConcurrentQueue<CheckResult> checks)
     {
-        var settings = new SettingsWindow(owner.RefreshLocalizedContent, _ => { }) { Owner = owner };
+        var settings = new SettingsWindow(owner.RefreshLocalizedContent, _ => { }, startupEnabled: false) { Owner = owner };
         var rendered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         settings.ContentRendered += (_, _) => rendered.TrySetResult(true);
         try
@@ -457,6 +469,7 @@ internal static class RuntimeSmokeCheck
                     settings.AppearanceControl.SelectedIndex == 0 &&
                     Element<Controls.Button>(settings, "PairPhoneButton").Content?.ToString() == AppLocalization.PairPhone,
                 $"{language}_settings_values", "Saved selections and the pairing entry point are visible.", checks);
+            CheckSettingsAccessibility(settings, language, checks);
 
             settings.LanguageControl.SelectedIndex = language == "ar" ? 1 : 0;
             var changed = language == "ar" ? "en" : "ar";
@@ -465,6 +478,7 @@ internal static class RuntimeSmokeCheck
                     settings.Title == AppLocalization.Settings &&
                     settings.LanguageControl.Items[0]?.ToString() == AppLocalization.ArabicLanguage,
                 $"{language}_settings_language_switch", "Changing language in Settings immediately updates the application and choices.", checks);
+            CheckSettingsAccessibility(settings, $"{language}_to_{changed}", checks);
             settings.LanguageControl.SelectedIndex = language == "ar" ? 0 : 1;
 
             foreach (var (index, mode) in new[] { (1, AppearanceMode.Light), (2, AppearanceMode.Dark), (0, AppearanceMode.System) })
@@ -478,6 +492,35 @@ internal static class RuntimeSmokeCheck
             }
         }
         finally { settings.Close(); }
+    }
+
+    private static void CheckSettingsAccessibility(SettingsWindow settings, string scenario, ConcurrentQueue<CheckResult> checks)
+    {
+        (Controls.Control Control, string Name)[] stops =
+        [
+            (settings.LanguageControl, AppLocalization.LanguageSetting),
+            (settings.AppearanceControl, AppLocalization.AppearanceSetting),
+            (Element<Controls.Button>(settings, "PairPhoneButton"), AppLocalization.PairPhone),
+            (settings.StartupControl, AppLocalization.StartWithWindows)
+        ];
+        Require(stops.All(stop => !string.IsNullOrWhiteSpace(stop.Name) &&
+                UIElementAutomationPeer.CreatePeerForElement(stop.Control)?.GetName() == stop.Name),
+            $"{scenario}_settings_accessible_names", "Settings automation peers expose the localized control labels.", checks);
+        Require(settings.LanguageControl.IsKeyboardFocused, $"{scenario}_settings_focus",
+            "The language selector has keyboard focus.", checks);
+        foreach (var direction in new[] { FocusNavigationDirection.Next, FocusNavigationDirection.Previous })
+        {
+            var current = 0;
+            var step = direction == FocusNavigationDirection.Next ? 1 : -1;
+            do
+            {
+                var next = (current + step + stops.Length) % stops.Length;
+                Require(stops[current].Control.MoveFocus(new TraversalRequest(direction)) && stops[next].Control.IsKeyboardFocused,
+                    $"{scenario}_settings_{direction}_{stops[next].Control.Name}",
+                    $"{direction} moves focus from {stops[current].Control.Name} to {stops[next].Control.Name}.", checks);
+                current = next;
+            } while (current != 0);
+        }
     }
 
     private static void CheckPreferences(ConcurrentQueue<CheckResult> checks)

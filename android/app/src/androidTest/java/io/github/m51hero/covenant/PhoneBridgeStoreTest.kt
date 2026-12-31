@@ -30,6 +30,52 @@ class PhoneBridgeStoreTest {
 
     private fun BridgeClock.advance(ms: Long) = copy(wallMs = wallMs + ms, elapsedMs = elapsedMs + ms)
 
+    @Test fun timersUpgradeIndependentlyAndRespectBothDeadlines() {
+        val delay = ProtectionSchedule.DELAY_MS
+        val hours = ProtectionHours(300, 900)
+        store.changeHours(hours, now)
+        store.changeQuota(2, now)
+        store.writableDatabase.apply {
+            execSQL("DELETE FROM protection WHERE kind IN ('presence','cooldown')")
+            version = 2
+        }
+        reopen()
+        val migrated = store.status(now).schedule
+        assertEquals(hours, migrated.hours)
+        assertEquals(2, migrated.pendingQuota)
+        assertEquals(GuardianTiming(), migrated.timing)
+        store.changeTimer(GuardianTimer.PRESENCE, 10, now)
+        store.changeTimer(GuardianTimer.PRESENCE, 15, now)
+        store.changeTimer(GuardianTimer.COOLDOWN, 45, now)
+        reopen()
+        assertEquals(GuardianTiming(30, 10), store.status(now).schedule.timing)
+        store.cancelTimer(GuardianTimer.PRESENCE, now)
+        val early = now.advance(delay - 1).copy(wallMs = now.wallMs + delay)
+        val pending = store.status(early).schedule
+        assertNull(pending.presence.pending)
+        assertEquals(TimerSetting(30, 45, early.wallMs + 1), pending.cooldown)
+        val applied = store.status(early.advance(1)).schedule
+        assertEquals(GuardianTiming(45, 10), applied.timing)
+        assertEquals(2, applied.quota)
+        assertNull(applied.cooldown.pending)
+    }
+
+    @Test fun timerRelaxationsRejectInvalidInputAndRestartOnClockChanges() {
+        val delay = ProtectionSchedule.DELAY_MS
+        store.changeTimer(GuardianTimer.PRESENCE, 0, now)
+        assertEquals("presence_rejected", store.recentEvents().first())
+        store.changeTimer(GuardianTimer.COOLDOWN, 40, now.copy(bootCount = -1))
+        assertEquals("cooldown_rejected", store.recentEvents().first())
+        assertEquals(ProtectionSchedule(), store.status(now).schedule)
+        store.changeTimer(GuardianTimer.PRESENCE, 55, now)
+        val jump = now.copy(wallMs = now.wallMs + delay)
+        assertEquals(jump.wallMs + delay, store.status(jump).schedule.presence.due)
+        val boot = jump.advance(delay - 1).copy(bootCount = 2, elapsedMs = 100L)
+        assertEquals(boot.wallMs + delay, store.status(boot).schedule.presence.due)
+        assertEquals(20, store.status(boot.advance(delay - 1)).schedule.presence.active)
+        assertEquals(55, store.status(boot.advance(delay)).schedule.presence.active)
+    }
+
     @Test fun hoursPersistAndOnlyLoseCoverageAfterFullDelay() {
         val day = ProtectionHours(480, 1200)
         val extended = ProtectionHours(420, 1300)

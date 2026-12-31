@@ -56,6 +56,7 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun PhoneBridgeSetup(
     runtime: PhoneBridgeRuntime,
+    cameraAvailable: Boolean,
     onScanStarted: () -> Unit,
 ) {
     val language = LocalCovenantLanguage.current
@@ -67,7 +68,7 @@ internal fun PhoneBridgeSetup(
     var zoneInput by remember { mutableStateOf(ZoneId.systemDefault().id) }
     var feedback by remember { mutableStateOf<String?>(null) }
     val cameraRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) {
+        if (granted && cameraAvailable) {
             onScanStarted()
             scanning = true
         } else feedback = language.text("اسمح بالكاميرا لمسح رمز الاقتران.", "Allow camera access to scan the pairing code.")
@@ -120,7 +121,9 @@ internal fun PhoneBridgeSetup(
                     runtime.selectZone(zoneId)
                 }
             }, enabled = !busy) { Text(language.text("حفظ المنطقة الزمنية", "Save time zone")) }
-            if (scanning) {
+            if (!cameraAvailable) {
+                Text(language.text("أوقف الحراسة المجدولة قبل المسح أو استيراد النماذج.", "Stop the scheduled guard before scanning or importing models."))
+            } else if (scanning) {
                 BridgeQrScanner(
                     modifier = Modifier.fillMaxWidth().height(220.dp),
                     onDecoded = { raw ->
@@ -184,6 +187,14 @@ internal fun BridgeSyncCode.message(language: CovenantLanguage) = when (this) {
 }
 
 internal fun bridgeEventText(kind: String, language: CovenantLanguage) = when (kind) {
+    "cooldown_scheduled" -> language.text("جُدولت إطالة التهدئة.", "Cooldown increase scheduled.")
+    "cooldown_cancelled" -> language.text("أُلغيت إطالة التهدئة.", "Cooldown increase canceled.")
+    "cooldown_applied" -> language.text("طُبّقت مدة التهدئة.", "Cooldown applied.")
+    "cooldown_rejected" -> language.text("رُفض تغيير التهدئة.", "Cooldown change rejected.")
+    "presence_scheduled" -> language.text("جُدولت إطالة مهلة الحضور.", "Presence time increase scheduled.")
+    "presence_cancelled" -> language.text("أُلغيت إطالة مهلة الحضور.", "Presence time increase canceled.")
+    "presence_applied" -> language.text("طُبّقت مهلة الحضور.", "Presence time applied.")
+    "presence_rejected" -> language.text("رُفض تغيير مهلة الحضور.", "Presence time change rejected.")
     "bridge_zone_selected" -> language.text("حُفظت المنطقة الزمنية الأولى.", "The initial time zone was saved.")
     "bridge_zone_change_scheduled" -> language.text("جُدول تغيير المنطقة الزمنية.", "A time zone change was scheduled.")
     "bridge_zone_change_cancelled" -> language.text("أُلغي تغيير المنطقة المجدول.", "The scheduled time zone change was canceled.")
