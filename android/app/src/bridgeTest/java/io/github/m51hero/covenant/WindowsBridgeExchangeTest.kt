@@ -3,6 +3,7 @@ package io.github.m51hero.covenant
 import java.io.BufferedReader
 import java.io.BufferedWriter
 import java.io.File
+import java.io.IOException
 import java.security.SecureRandom
 import java.time.Instant
 import java.time.LocalDate
@@ -44,9 +45,17 @@ class WindowsBridgeExchangeTest {
     @Volatile private var step = 0
 
     @Test fun planReceiptAndExemptionAcrossLocalMidnight() {
+        runPeer(scenario = ::runScenario)
+    }
+
+    @Test fun recoversAfterLostPollReceiptAndConfirmation() {
+        runPeer("recovery", scenario = ::runRecoveryScenario)
+    }
+
+    private fun runPeer(vararg arguments: String, scenario: (BufferedReader, BufferedWriter) -> Unit) {
         val dll = File(requireNotNull(System.getenv("AHD_BRIDGE_PEER")) { "AHD_BRIDGE_PEER is required" })
         require(dll.isAbsolute && dll.isFile) { "AHD_BRIDGE_PEER must be an absolute path to the peer DLL" }
-        val peer = ProcessBuilder("dotnet", dll.path).apply {
+        val peer = ProcessBuilder("dotnet", dll.path, *arguments).apply {
             for (key in listOf("TEMP", "TMP", "TMPDIR")) environment()[key] = temporary.root.absolutePath
             redirectError(ProcessBuilder.Redirect.INHERIT)
         }.start()
@@ -54,7 +63,7 @@ class WindowsBridgeExchangeTest {
             val exchange = FutureTask<Unit> {
                 peer.inputStream.bufferedReader(Charsets.UTF_8).use { input ->
                     peer.outputStream.bufferedWriter(Charsets.UTF_8).use { output ->
-                        runScenario(input, output)
+                        scenario(input, output)
                     }
                     assertTrue("Unexpected extra peer output", input.read() == -1)
                 }
@@ -146,6 +155,141 @@ class WindowsBridgeExchangeTest {
         }
     }
 
+    @OptIn(ExperimentalSerializationApi::class)
+    private fun runRecoveryScenario(input: BufferedReader, output: BufferedWriter) {
+        var frozen: PhoneCommitment? = null
+        var pending: PendingBridgeAck? = null
+        var expiry: Long? = null
+        var lostManifest: JsonObject? = null
+        var nextPhoneSequence = 1uL
+        var lastWireSequence = 0uL
+        val phoneNonces = mutableSetOf<List<Byte>>()
+        val peerNonces = mutableSetOf<List<Byte>>()
+        val sent = mutableListOf<ULong>()
+        val loss = IOException("Simulated bridge loss")
+
+        fun expectLoss(pendingReply: ULong?, attempt: () -> Unit) {
+            val previousPlan = frozen
+            val expectedAck = pendingReply?.let { PendingBridgeAck(checkNotNull(previousPlan).hash, it) }
+            if (pendingReply == null) assertTrue("Unexpected plan before bootstrap", previousPlan == null)
+            assertTrue("Unexpected pending ACK before loss", pending == expectedAck)
+            assertNull(expiry)
+            try {
+                attempt()
+                throw AssertionError("Expected bridge loss at step $step")
+            } catch (failure: IOException) {
+                if (failure !== loss) throw failure
+            }
+            assertTrue("Plan changed on loss at step $step", frozen === previousPlan)
+            assertTrue("Pending ACK changed on loss at step $step", pending == expectedAck)
+            assertNull(expiry)
+            assertEquals(planDay, window(clockAt(midnight.plusSeconds(step.toLong())), expiry)?.day)
+        }
+
+        fun transmit(type: String, payload: JsonObject): String {
+            val signed = sign(type, payload, nextPhoneSequence++)
+            val request = ProtocolV1Codec.verifyAndParse(secret, signed.body, signed.signature, pairId, "phone_to_pc")
+            assertEquals(step.toULong(), request.sequence)
+            assertTrue("Wrong signed request at step $step", request.messageType == type && request.payload == payload)
+            assertTrue("Repeated phone nonce at step $step", phoneNonces.add(request.nonce.toList()))
+            if (step == 3 || step == 4) throw loss
+            sent.add(request.sequence)
+            return exchange(input, output, signed)
+        }
+
+        fun poll(number: Int) {
+            step = number
+            val instant = midnight.plusSeconds(number.toLong())
+            val clock = clockAt(instant)
+            val request = PhonePoll(clock.date(zone), zone, frozen)
+            val payload = request.payload
+            val requestedIds = payload.getValue("requestedTaskIds").jsonArray.map { it.jsonPrimitive.content }
+            assertEquals(planDay, request.day)
+            if (number <= 2) {
+                assertTrue(request.frozen == null && pending == null)
+                assertTrue(payload["manifestHash"] == JsonNull && requestedIds.isEmpty())
+            } else {
+                val plan = checkNotNull(request.frozen)
+                assertTrue(payload["manifestHash"] == JsonPrimitive(plan.hash))
+                assertTrue("Wrong pinned IDs at step $step", requestedIds == plan.requiredIds)
+            }
+            val response = verifyResponse(transmit("poll_request", payload))
+            assertEquals(lastWireSequence + 1uL, response.sequence)
+            lastWireSequence = response.sequence
+            assertTrue("Repeated peer nonce at step $step", peerNonces.add(response.nonce.toList()))
+            assertTrue(response.messageType == "poll_response")
+            assertTrue("Wrong peer time at step $step", response.payload["pcTimeUtc"] == JsonPrimitive(instant.toString()))
+            val manifest = response.payload.getValue("manifest").jsonObject
+            assertTrue(response.payload["manifestHash"] == JsonPrimitive(ProtocolV1Codec.manifestHash(manifest)))
+            if (number <= 2) {
+                assertTrue(response.payload.getValue("tasks").jsonArray.isEmpty())
+                if (number == 1) {
+                    lostManifest = manifest
+                    throw loss
+                }
+            } else {
+                val expected = when (number) {
+                    5 -> listOf("locked", "locked")
+                    7 -> listOf("completed", "locked")
+                    9 -> listOf("completed", "completed")
+                    else -> error("Unexpected pinned poll")
+                }
+                checkStatuses(checkNotNull(request.frozen), response, expected)
+            }
+            assertTrue("Manifest changed at step $step", manifest == lostManifest)
+            val applied = PhoneBridgePolicy.decide(request, response, clock, expiry)
+            if (number == 2) {
+                frozen = restorePlan(checkNotNull(applied.commitment))
+            } else {
+                assertTrue(applied.commitment == null)
+            }
+            val hash = checkNotNull(applied.acknowledgeHash)
+            assertTrue("Wrong receipt hash at step $step", hash == checkNotNull(frozen).hash)
+            pending = PendingBridgeAck(hash, response.sequence)
+            expiry = applied.expiresAtEpochMs
+            if (number == 9) {
+                assertEquals(BridgeSyncCode.EXEMPT, applied.code)
+                assertEquals(nextMidnight.toEpochMilli(), expiry)
+                assertNull(window(clock, expiry))
+                assertNull(window(clockAt(nextMidnight.minusMillis(1)), expiry))
+                assertEquals(planDay.plusDays(1), window(clockAt(nextMidnight), expiry)?.day)
+            } else {
+                assertEquals(BridgeSyncCode.MANIFEST_RECEIVED, applied.code)
+                assertNull(expiry)
+                assertEquals(planDay, window(clock, expiry)?.day)
+            }
+        }
+
+        fun acknowledge(number: Int, expectedReply: ULong) {
+            step = number
+            val receipt = checkNotNull(pending)
+            assertEquals(expectedReply, receipt.responseSequence)
+            assertTrue(receipt.hash == checkNotNull(frozen).hash)
+            val confirmation = transmit("ack", buildJsonObject {
+                put("manifestHash", receipt.hash)
+                put("ackSequence", JsonPrimitive(receipt.responseSequence))
+            })
+            assertTrue("Expected receipt confirmation at step $step", confirmation == "204")
+            if (number == 6) throw loss
+            pending = null
+        }
+
+        expectLoss(null) { poll(1) }
+        poll(2)
+        expectLoss(2uL) { acknowledge(3, 2uL) }
+        expectLoss(2uL) { poll(4) }
+        poll(5)
+        expectLoss(3uL) { acknowledge(6, 3uL) }
+        poll(7)
+        acknowledge(8, 4uL)
+        assertTrue(pending == null)
+        poll(9)
+        acknowledge(10, 5uL)
+        assertTrue(pending == null)
+        assertEquals(nextMidnight.toEpochMilli(), expiry)
+        assertEquals(listOf(1uL, 2uL, 5uL, 6uL, 7uL, 8uL, 9uL, 10uL), sent)
+    }
+
     private fun restorePlan(plan: PhoneCommitment): PhoneCommitment {
         val stored = ProtocolV1Codec.canonicalJsonBytes(plan.manifest).decodeToString()
         val frozen = PhoneCommitment.fromStored(planDay, zone, plan.hash, stored)
@@ -166,6 +310,10 @@ class WindowsBridgeExchangeTest {
             8 -> listOf("completed", "completed")
             else -> error("Unexpected pinned poll")
         }
+        checkStatuses(pinned, response, expected)
+    }
+
+    private fun checkStatuses(pinned: PhoneCommitment, response: ProtocolV1Message, expected: List<String>) {
         val tasks = response.payload.getValue("tasks").jsonArray.map { it.jsonObject }
         assertTrue("Wrong required IDs at step $step", tasks.map { it["id"] } == pinned.requiredIds.map(::JsonPrimitive))
         assertTrue("Wrong task states at step $step", tasks.map { it["state"] } == expected.map(::JsonPrimitive))
@@ -181,11 +329,16 @@ class WindowsBridgeExchangeTest {
         interactive = true, locked = false, healthy = true,
     )
 
-    private fun exchange(input: BufferedReader, output: BufferedWriter, type: String, payload: JsonObject): String {
-        val signed = ProtocolV1Codec.buildMessage(
-            secret, type, "phone_to_pc", pairId, step.toULong(),
+    private fun sign(type: String, payload: JsonObject, sequence: ULong = step.toULong()) =
+        ProtocolV1Codec.buildMessage(
+            secret, type, "phone_to_pc", pairId, sequence,
             ByteArray(ProtocolV1Codec.NONCE_BYTES).also(random::nextBytes), payload,
         )
+
+    private fun exchange(input: BufferedReader, output: BufferedWriter, type: String, payload: JsonObject): String =
+        exchange(input, output, sign(type, payload))
+
+    private fun exchange(input: BufferedReader, output: BufferedWriter, signed: ProtocolV1SignedMessage): String {
         output.write(signed.signature)
         output.write("\t")
         output.write(Base64.getEncoder().encodeToString(signed.body))

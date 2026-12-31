@@ -15,11 +15,17 @@ internal static class Program
     internal static readonly byte[] PairId = Enumerable.Range(0, 16).Select(value => (byte)value).ToArray();
     internal static readonly byte[] Secret = Enumerable.Range(32, 32).Select(value => (byte)value).ToArray();
 
-    private static async Task<int> Main()
+    private static async Task<int> Main(string[] args)
     {
         var step = 0;
         try
         {
+            var recovery = args switch
+            {
+                [] => false,
+                ["recovery"] => true,
+                _ => throw new ArgumentException()
+            };
             var utf8 = new UTF8Encoding(false, true);
             using var input = new StreamReader(Console.OpenStandardInput(), utf8, detectEncodingFromByteOrderMarks: false);
             using var output = new StreamWriter(Console.OpenStandardOutput(), utf8) { AutoFlush = true, NewLine = "\n" };
@@ -29,9 +35,10 @@ internal static class Program
             {
                 var path = Path.Combine(directory.FullName, "tasks.db");
                 if (path.Contains(';')) throw new InvalidDataException();
-                var scenario = new BridgeScenario(path);
-                for (step = 1; step <= BridgeScenario.StepCount; step++)
+                var scenario = new BridgeScenario(path, recovery);
+                foreach (var sequence in scenario.RequestSteps)
                 {
+                    step = sequence;
                     var request = ReadRequest(input, step);
                     var response = await scenario.ProcessAsync(step, request, credentials);
                     output.WriteLine(response switch

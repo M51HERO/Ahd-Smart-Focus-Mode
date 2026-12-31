@@ -26,17 +26,22 @@ class EvidenceGateTest(unittest.TestCase):
             self.write_report(directory)
             self.assertEqual(REQUIRED_TESTS, verify(Path(directory)))
 
-    def test_bridge_requires_its_own_passing_jvm_case(self):
+    def test_bridge_requires_both_passing_jvm_cases(self):
+        expected = {"planReceiptAndExemptionAcrossLocalMidnight", "recoversAfterLostPollReceiptAndConfirmation"}
         with TemporaryDirectory() as directory:
             self.write_report(directory)
             with self.assertRaises(ValueError):
                 verify(Path(directory), BRIDGE_TESTS)
+            for name in expected:
+                self.write_report(directory, {"io.github.m51hero.covenant.WindowsBridgeExchangeTest": {name}})
+                with self.assertRaises(ValueError):
+                    verify(Path(directory), BRIDGE_TESTS)
             for outcome in ("failure", "error", "skipped"):
                 self.write_report(directory, BRIDGE_TESTS, outcome)
                 with self.assertRaises(ValueError):
                     verify(Path(directory), BRIDGE_TESTS)
             self.write_report(directory, BRIDGE_TESTS)
-            self.assertEqual({"planReceiptAndExemptionAcrossLocalMidnight"}, verify(Path(directory), BRIDGE_TESTS))
+            self.assertEqual(expected, verify(Path(directory), BRIDGE_TESTS))
             with self.assertRaises(ValueError):
                 verify(Path(directory))
 

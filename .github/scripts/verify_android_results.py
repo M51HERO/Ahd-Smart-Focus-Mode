@@ -61,6 +61,8 @@ REQUIRED_TESTS_BY_CLASS = {
         "exceptionBookingsRespectDelayQuotaAndLocalMidnight",
         "upgradeRetainsFrozenPlanZoneSequenceAndAcknowledgement",
         "persistsSequenceNonceAndFrozenCommitmentAcrossReopenAndRepair",
+        "pendingReceiptSurvivesReopenAndLateConfirmationCannotClearNewerReply",
+        "delayedReceiptConfirmationDoesNotRepeatOrExtendExemption",
         "grantAndReplayLedgerRollbackWhenStoringTheGrantEventFails",
         "cancellingZoneChangeAndSystemZoneBroadcastPreserveManifestAndRevokeExemption",
         "delaysZoneChangeWhileDestinationDateHasEarlierCommitment",
@@ -72,6 +74,7 @@ TEST_CLASS = "io.github.m51hero.covenant.GuardianRuntimeTest"
 BRIDGE_TESTS = {
     "io.github.m51hero.covenant.WindowsBridgeExchangeTest": {
         "planReceiptAndExemptionAcrossLocalMidnight",
+        "recoversAfterLostPollReceiptAndConfirmation",
     },
 }
 
