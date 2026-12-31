@@ -140,7 +140,8 @@ class HeartbeatService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun startCameraGuard() {
-        val guard = ScheduledCamera(applicationContext, phoneBridge, ::cameraChanged) {
+        val guard = ScheduledCamera(applicationContext, phoneBridge,
+            openEngine = { FaceBackend.current.openGuard(applicationContext) }, stateChanged = ::cameraChanged) {
             notifyLifecycle(language.text("اكتملت مدة الحضور التجريبية. لم يُقفل الهاتف.",
                 "Test presence interval reached. The phone was not locked."), ongoing = false)
         }
@@ -152,6 +153,9 @@ class HeartbeatService : Service() {
             while (isActive) {
                 delay(1000L)
                 guard.update()
+                if (phoneBridge.status.value.guard.needsScheduleRefresh(System.currentTimeMillis())) {
+                    phoneBridge.refresh()
+                }
             }
         }
     }

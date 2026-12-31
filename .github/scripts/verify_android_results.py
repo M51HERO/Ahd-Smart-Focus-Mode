@@ -28,6 +28,7 @@ REQUIRED_TESTS_BY_CLASS = {
         "rejectsInvalidUriAndLengthsBeforeAnyWrite",
     },
     "io.github.m51hero.covenant.FaceIdentityStoreTest": {
+        "interchangeableGuardBackendRequiresMatchingGalleryAndClosesRejectedPipeline",
         "encryptedOwnerTemplateProducesOwnerAndNotOwnerDecisions",
         "missingOrInvalidEmbeddingIsUnverifiable",
         "templatesFromDifferentModelContractsAreUnverifiable",
@@ -46,6 +47,7 @@ REQUIRED_TESTS_BY_CLASS = {
         "streamingIntegrityCheckRejectsModifiedAndTruncatedBytes",
     },
     "io.github.m51hero.covenant.PhoneBridgeStoreTest": {
+        "committedExemptionCancelsQueuedRecommendationUntilLocalMidnight",
         "timersUpgradeIndependentlyAndRespectBothDeadlines",
         "timerRelaxationsRejectInvalidInputAndRestartOnClockChanges",
         "hoursPersistAndOnlyLoseCoverageAfterFullDelay",

@@ -381,6 +381,13 @@ internal data class BridgeGuardStatus(
     val pendingZoneDue: Long? = null,
     val zoneWaitingForPlan: Boolean = false,
 ) {
+    // A due change is applied transactionally by the store. Never guess the new policy from a cached deadline.
+    fun needsScheduleRefresh(wallMs: Long): Boolean =
+        (schedule.hoursDue?.let { it <= wallMs } == true) ||
+            (schedule.cooldown.due?.let { it <= wallMs } == true) ||
+            (schedule.presence.due?.let { it <= wallMs } == true) ||
+            (!zoneWaitingForPlan && pendingZoneDue?.let { it <= wallMs } == true)
+
     fun protects(wallMs: Long): Boolean = zoneId?.let {
         schedule.protects(Instant.ofEpochMilli(wallMs), ZoneId.of(it))
     } == true

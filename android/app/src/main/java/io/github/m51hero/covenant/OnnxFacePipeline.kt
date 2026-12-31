@@ -10,7 +10,7 @@ import java.io.ByteArrayInputStream
 import java.io.DataInputStream
 import java.nio.FloatBuffer
 
-/** Owned by the preview's single analysis thread. Never shared with the lock service. */
+/** Each preview or scheduled worker opens and owns a separate pair of sessions. */
 internal class OnnxFacePipeline private constructor(
     private val detector: OrtSession,
     private val recognizer: OrtSession,

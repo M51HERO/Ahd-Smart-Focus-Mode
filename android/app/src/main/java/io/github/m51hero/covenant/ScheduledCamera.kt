@@ -22,6 +22,7 @@ import java.util.concurrent.Executors
 internal class ScheduledCamera(
     private val context: Context,
     private val bridge: PhoneBridgeRuntime,
+    private val openEngine: () -> GuardFaceEngine,
     private val stateChanged: (CameraGuardState) -> Unit,
     private val recommended: () -> Unit,
 ) : LifecycleOwner, AutoCloseable {
@@ -29,14 +30,13 @@ internal class ScheduledCamera(
     private val power = context.getSystemService(PowerManager::class.java)
     private val keyguard = context.getSystemService(KeyguardManager::class.java)
     private val notifications = context.getSystemService(NotificationManager::class.java)
-    private val identity = FaceIdentityStore(context, OnnxFacePipeline.CONTRACT)
     private val worker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
-    private var pipeline: FaceCapturePipeline = UnavailableFaceCapturePipeline()
+    @Volatile private var engine: GuardFaceEngine? = null
     private var provider: ProcessCameraProvider? = null
     private var analysis: ImageAnalysis? = null
     private var closed = false
-    @Volatile private var active: ScheduledPresence? = null
+    @Volatile private var active: ScheduledGuard? = null
     @Volatile private var lastFrameMs = 0L
     @Volatile private var resumeMs = SystemClock.elapsedRealtime()
 
@@ -47,8 +47,8 @@ internal class ScheduledCamera(
         stateChanged(CameraGuardState.PREPARING)
         worker.execute {
             val ready = runCatching {
-                pipeline = OnnxFacePipeline.open(context.assets, FaceModelFiles(context.noBackupFilesDir))
-                pipeline.isReady && identity.hasOwnerTemplate()
+                engine = openEngine()
+                engine?.available() == true
             }.getOrDefault(false)
             main.post {
                 if (closed) return@post
@@ -79,21 +79,25 @@ internal class ScheduledCamera(
         }
     }
 
+    private fun authorized() = notifications.areNotificationsEnabled() &&
+        notifications.getNotificationChannel(HeartbeatService.CHANNEL_ID)?.importance?.let {
+            it != NotificationManager.IMPORTANCE_NONE
+        } == true && context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+
     private fun currentWindow(): GuardWindow? {
         val status = bridge.status.value
         return GuardWindow.current(status.guard, System.currentTimeMillis(), SystemClock.elapsedRealtime(),
             maxOf(resumeMs, bridge.lastUnlockMs ?: 0L), power.isInteractive, keyguard.isDeviceLocked,
-            status.code != BridgeSyncCode.STORAGE_FAILED && identity.hasOwnerTemplate() &&
-                context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
+            status.code != BridgeSyncCode.STORAGE_FAILED && authorized())
     }
 
     fun update() {
         if (closed) return
         val camera = provider ?: return
         try {
-            if (!notifications.areNotificationsEnabled() || !identity.hasOwnerTemplate() ||
-                notifications.getNotificationChannel(HeartbeatService.CHANNEL_ID)?.importance == NotificationManager.IMPORTANCE_NONE ||
-                context.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) return fail()
+            val classifier = engine ?: return fail()
+            if (!classifier.available()) return fail()
+            if (!authorized()) return fail()
             val window = currentWindow()
             if (window == active?.window) {
                 if (window != null && SystemClock.elapsedRealtime() - lastFrameMs > 10_000L) fail()
@@ -101,7 +105,7 @@ internal class ScheduledCamera(
             }
             unbind()
             if (window == null) return stateChanged(CameraGuardState.PAUSED)
-            val session = ScheduledPresence(window)
+            val session = ScheduledGuard(window, classifier, ::currentWindow, SystemClock::elapsedRealtime)
             val useCase = ImageAnalysis.Builder()
                 .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
@@ -116,35 +120,24 @@ internal class ScheduledCamera(
         } catch (_: Exception) { fail() }
     }
 
-    private fun analyze(image: ImageProxy, session: ScheduledPresence) {
-        if (active !== session) return image.close()
-        val now = SystemClock.elapsedRealtime()
-        lastFrameMs = now
-        val sample = try { session.begin(now, currentWindow()) } catch (_: Exception) {
-            image.close()
-            main.post { if (active === session) fail() }
-            return
-        } ?: return image.close()
+    private fun analyze(image: ImageProxy, session: ScheduledGuard) {
         try {
-            val frame = copyFrame(image)
-            val result = try {
-                if (active !== session || currentWindow() != session.window) {
-                    session.finish(sample, null, FaceDecision.UNVERIFIABLE, SystemClock.elapsedRealtime())
-                    return
-                }
-                pipeline.verifyFrame(frame, identity::verifyOwner)
-            } finally { frame.rgb.fill(0) }
-            if (active !== session) return
-            if (session.finish(sample, currentWindow(), result.decision, SystemClock.elapsedRealtime())) {
-                main.post {
-                    if (active === session && currentWindow() == session.window &&
-                        SystemClock.elapsedRealtime() - sample.elapsedMs < GuardianPresence.WINDOW_MS) recommended()
-                }
+            val result = image.use {
+                if (active !== session) return
+                lastFrameMs = SystemClock.elapsedRealtime()
+                session.analyze { readFrame(it) }
+            } ?: return
+            main.post {
+                if (active !== session) return@post
+                try {
+                    if (session.consume(result)) recommended()
+                } catch (_: Exception) { fail() }
             }
         } catch (_: Exception) { main.post { if (active === session) fail() } }
     }
 
     private fun unbind() {
+        active?.stop()
         active = null
         analysis?.let { useCase ->
             analysis = null
@@ -166,7 +159,7 @@ internal class ScheduledCamera(
         main.removeCallbacksAndMessages(null)
         unbind()
         if (lifecycle.currentState != Lifecycle.State.INITIALIZED) lifecycle.currentState = Lifecycle.State.DESTROYED
-        worker.execute { pipeline.close() }
+        worker.execute { engine?.close() }
         worker.shutdown()
     }
 }

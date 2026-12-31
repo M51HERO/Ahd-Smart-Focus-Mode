@@ -3,7 +3,6 @@ package io.github.m51hero.covenant
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.roundToInt
-import kotlin.math.sqrt
 
 /** SFace 2021dec, following OpenCV FaceRecognizerSF::alignCrop and feature. */
 internal object SFace {
@@ -39,9 +38,7 @@ internal object SFace {
 
     fun normalize(embedding: FloatArray): FloatArray {
         require(embedding.size == 128) { "sface_embedding_invalid" }
-        val norm = sqrt(embedding.sumOf { it.toDouble() * it })
-        require(norm.isFinite() && norm > 0.0) { "sface_embedding_invalid" }
-        return FloatArray(embedding.size) { (embedding[it] / norm).toFloat() }
+        return FaceEnrollment.normalize(embedding, "sface_embedding_invalid")
     }
 
     private data class Similarity(val a: Double, val b: Double, val tx: Double, val ty: Double)

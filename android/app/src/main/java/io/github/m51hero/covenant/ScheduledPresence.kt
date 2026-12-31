@@ -15,35 +15,51 @@ internal data class GuardWindow(
     val zone: ZoneId,
     val hours: ProtectionHours,
     val timing: GuardianTiming,
-    val unlockMs: Long,
+    val unlockMs: Long?,
 ) {
     companion object {
         fun current(
-            guard: BridgeGuardStatus, wallMs: Long, elapsedMs: Long, unlockMs: Long,
+            guard: BridgeGuardStatus, wallMs: Long, elapsedMs: Long, unlockMs: Long?,
             interactive: Boolean, locked: Boolean, healthy: Boolean,
         ): GuardWindow? {
-            val zone = guard.zoneId?.let(ZoneId::of) ?: return null
+            if (elapsedMs < 0 || (unlockMs != null && unlockMs !in 0L..elapsedMs)) return null
+            if (guard.needsScheduleRefresh(wallMs)) return null
+            val zone = try {
+                guard.zoneId?.let(ZoneId::of) ?: return null
+            } catch (_: java.time.DateTimeException) { return null }
             val hours = guard.schedule.hours ?: return null
             val timing = guard.schedule.timing
             if (timing.remainingCooldown(unlockMs, elapsedMs) != 0L) return null
-            val eligibility = GuardianEligibility(interactive, locked, healthy, guard.protects(wallMs), guard.expiry)
+            val instant = Instant.ofEpochMilli(wallMs)
+            val eligibility = GuardianEligibility(interactive, locked, healthy, guard.schedule.protects(instant, zone), guard.expiry)
             if (!eligibility.allowsAnalysis(wallMs)) return null
-            return GuardWindow(Instant.ofEpochMilli(wallMs).atZone(zone).toLocalDate(), zone, hours, timing, unlockMs)
+            return GuardWindow(instant.atZone(zone).toLocalDate(), zone, hours, timing, unlockMs)
         }
     }
 }
 
 internal class ScheduledPresence(val window: GuardWindow) {
     private val session = GuardianSession(window.timing)
-    private var nextSampleMs = 0L
+    private var lastSampleMs: Long? = null
+
+    fun invalidate() {
+        session.invalidate()
+        lastSampleMs = null
+    }
 
     fun begin(nowMs: Long, current: GuardWindow?): GuardianSession.Frame? {
         if (current != window) {
             session.invalidate()
             return null
         }
-        if (nowMs < nextSampleMs) return null
-        nextSampleMs = nowMs + 200L
+        val previous = lastSampleMs
+        if (previous != null && nowMs < previous) {
+            invalidate()
+            session.onUnlocked(nowMs.coerceAtLeast(0L))
+            return null
+        }
+        if (previous != null && nowMs - previous < 200L) return null
+        lastSampleMs = nowMs
         return session.beginFrame(nowMs, eligible = true)
     }
 

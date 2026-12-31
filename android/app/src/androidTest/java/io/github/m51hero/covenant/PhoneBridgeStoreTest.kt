@@ -30,6 +30,54 @@ class PhoneBridgeStoreTest {
 
     private fun BridgeClock.advance(ms: Long) = copy(wallMs = wallMs + ms, elapsedMs = elapsedMs + ms)
 
+    @Test fun committedExemptionCancelsQueuedRecommendationUntilLocalMidnight() {
+        val pair = ByteArray(16)
+        store.requestZone(zone, now)
+        store.changeHours(ProtectionHours(0, 0), now)
+        store.apply(requireNotNull(store.request(now)), reply(pair, 1, 1), now)
+        var status = store.status(now)
+        var clock = now.advance(30_000)
+        fun window() = GuardWindow.current(status, clock.wallMs, clock.elapsedMs, now.elapsedMs,
+            interactive = true, locked = false, healthy = true)
+        val engine = object : GuardFaceEngine {
+            override fun available() = true
+            override fun classify(frame: FaceFrameInput) = FaceDecision.OWNER
+            override fun close() = Unit
+        }
+        fun session() = ScheduledGuard(checkNotNull(window()), engine, ::window) { clock.elapsedMs }
+        fun recommend(guard: ScheduledGuard): ScheduledGuard.Recommendation {
+            fun sample() = guard.analyze {
+                FaceFrameInput.fromRgba8888(java.nio.ByteBuffer.allocate(4), 1, 1, 4, 0)
+            }
+            repeat(104) {
+                assertNull(sample())
+                clock = clock.advance(200)
+            }
+            return checkNotNull(sample())
+        }
+        val first = session()
+        val queued = recommend(first)
+        val pinned = requireNotNull(store.request(clock))
+        assertEquals(BridgeSyncCode.EXEMPT, store.apply(pinned, reply(pair, 2, 2, true), clock).code)
+        status = store.status(clock)
+        assertTrue(!first.consume(queued))
+        first.stop()
+        val midnight = now.date(zone).plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        assertEquals(midnight, status.expiry)
+        reopen()
+        clock = now.advance(midnight - now.wallMs - 1)
+        status = store.status(clock)
+        assertNull(window())
+        clock = clock.advance(1)
+        status = store.status(clock)
+        assertNull(status.expiry)
+        assertNull(status.planDay)
+        val next = session()
+        assertTrue(next.consume(recommend(next)))
+        assertTrue(!first.consume(queued))
+        assertTrue("bridge_exemption_expired" in store.recentEvents())
+    }
+
     @Test fun timersUpgradeIndependentlyAndRespectBothDeadlines() {
         val delay = ProtectionSchedule.DELAY_MS
         val hours = ProtectionHours(300, 900)

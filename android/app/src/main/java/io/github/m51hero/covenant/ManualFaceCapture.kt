@@ -33,7 +33,7 @@ internal class ManualFaceCapture {
     fun initialize(context: Context, ready: (Boolean) -> Unit) {
         worker.execute {
             pipeline = runCatching {
-                OnnxFacePipeline.open(context.assets, FaceModelFiles(context.noBackupFilesDir))
+                FaceBackend.current.open(context)
             }.getOrDefault(UnavailableFaceCapturePipeline())
             main.post { if (!closed) ready(pipeline.isReady) }
         }
@@ -147,12 +147,15 @@ internal class ManualFaceCapture {
     }
 }
 
-internal fun copyFrame(image: ImageProxy) = image.use {
-    val plane = it.planes.single()
+internal fun copyFrame(image: ImageProxy) = image.use(::readFrame)
+
+/** The caller owns the ImageProxy and must close it even when sampling is skipped. */
+internal fun readFrame(image: ImageProxy): FaceFrameInput {
+    val plane = image.planes.single()
     require(plane.pixelStride == 4)
-    val crop = it.cropRect
-    FaceFrameInput.fromRgba8888(
-        plane.buffer, it.width, it.height, plane.rowStride, it.imageInfo.rotationDegrees,
+    val crop = image.cropRect
+    return FaceFrameInput.fromRgba8888(
+        plane.buffer, image.width, image.height, plane.rowStride, image.imageInfo.rotationDegrees,
         crop.left, crop.top, crop.right, crop.bottom,
     )
 }

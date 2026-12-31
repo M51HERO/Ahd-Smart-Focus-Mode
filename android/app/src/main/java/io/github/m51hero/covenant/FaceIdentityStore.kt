@@ -29,6 +29,14 @@ class FaceIdentityStore(context: Context, private val modelContractId: String?) 
 
     fun hasOwnerTemplate(): Boolean = preferences.contains(TEMPLATE_KEY)
 
+    internal fun hasCompatibleGallery(dimensions: Int): Boolean = runCatching {
+        val stored = decryptTemplate()
+        try {
+            stored.contractId == modelContractId && stored.gallery.size == FaceEnrollment.REQUIRED &&
+                stored.gallery.all { it.size == dimensions }
+        } finally { stored.gallery.forEach { it.fill(0f) } }
+    }.getOrDefault(false)
+
     // The request and encrypted gallery share a preferences file so deletion consumes
     // both together. A deadline only enables confirmation, never unattended erasure.
     internal fun removal(clock: BridgeClock, action: RemovalAction = RemovalAction.CHECK): RemovalStatus =
@@ -80,8 +88,8 @@ class FaceIdentityStore(context: Context, private val modelContractId: String?) 
             "face_model_contract_unavailable"
         }
         val normalized = embeddings.map(::normalize)
-        if (contractId == OnnxFacePipeline.CONTRACT) {
-            require(normalized.size == FaceEnrollment.REQUIRED && normalized.all { it.size == 128 })
+        if (contractId == FaceBackend.current.contractId) {
+            require(normalized.size == FaceEnrollment.REQUIRED && normalized.all { it.size == FaceBackend.current.dimensions })
         }
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, secretKey())
@@ -175,10 +183,7 @@ class FaceIdentityStore(context: Context, private val modelContractId: String?) 
 
     private fun normalize(embedding: FloatArray): FloatArray {
         require(embedding.isNotEmpty() && embedding.size <= MAX_EMBEDDING_SIZE) { "embedding must have 1..$MAX_EMBEDDING_SIZE values" }
-        require(embedding.all { it.isFinite() }) { "embedding contains a non-finite value" }
-        val norm = kotlin.math.sqrt(embedding.sumOf { it.toDouble() * it })
-        require(norm > 0.0) { "embedding norm must be positive" }
-        return FloatArray(embedding.size) { index -> (embedding[index] / norm).toFloat() }
+        return FaceEnrollment.normalize(embedding)
     }
 
     companion object {

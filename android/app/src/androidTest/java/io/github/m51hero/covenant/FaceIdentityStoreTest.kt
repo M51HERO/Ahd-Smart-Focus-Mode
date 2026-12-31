@@ -37,6 +37,42 @@ class FaceIdentityStoreTest {
     }
 
     @Test
+    fun interchangeableGuardBackendRequiresMatchingGalleryAndClosesRejectedPipeline() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val enrollment = FaceEnrollment(2)
+        repeat(FaceEnrollment.REQUIRED) { assertTrue(enrollment.add(floatArrayOf(1f, 0f))) }
+        store.enrollOwner(enrollment).getOrThrow()
+        enrollment.clear()
+        val pipeline = object : FaceCapturePipeline {
+            override val isReady = true
+            override var modelContractId = TEST_MODEL_CONTRACT
+            var closed = false
+            override fun captureEmbedding(frame: FaceFrameInput) = error("No enrollment capture expected")
+            override fun verifyFrame(frame: FaceFrameInput, verify: (FloatArray) -> FaceVerification) =
+                verify(floatArrayOf(frame.rgb[0].toFloat(), frame.rgb[1].toFloat()))
+            override fun close() { closed = true }
+        }
+        assertFalse(store.hasCompatibleGallery(128))
+        assertFalse(FaceIdentityStore(context, "other").hasCompatibleGallery(2))
+        val backend = FaceBackend(TEST_MODEL_CONTRACT, 2) { pipeline }
+        fun sample(x: Byte, y: Byte) = FaceFrameInput.fromRgba8888(
+            java.nio.ByteBuffer.wrap(byteArrayOf(x, y, 0, 0)), 1, 1, 4, 0)
+        backend.openGuard(context).use {
+            assertTrue(it.available())
+            assertEquals(FaceDecision.OWNER, it.classify(sample(4, 3)))
+            assertEquals(FaceDecision.NOT_OWNER, it.classify(sample(3, 4)))
+            assertEquals(FaceDecision.UNVERIFIABLE, it.classify(sample(0, 0)))
+        }
+        assertTrue(pipeline.closed)
+        pipeline.closed = false
+        pipeline.modelContractId = "other"
+        assertFalse(backend.open(context).isReady)
+        assertTrue(pipeline.closed)
+        assertTrue(store.hasCompatibleGallery(2))
+        assertEquals(0.80f, FaceIdentityStore.OWNER_THRESHOLD, 0f)
+    }
+
+    @Test
     fun encryptedOwnerTemplateProducesOwnerAndNotOwnerDecisions() {
         assertFalse(store.hasOwnerTemplate())
         assertTrue(store.enrollOwner(floatArrayOf(1f, 0f, 0f, 0f)).isSuccess)

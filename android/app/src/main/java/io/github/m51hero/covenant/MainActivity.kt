@@ -76,8 +76,8 @@ class MainActivity : ComponentActivity() {
         if (key == null || key == KEY_HEARTBEAT || key == KEY_SERVICE_RUNNING || key == KEY_EVENTS) refresh()
     }
     private val admin by lazy { ComponentName(this, CovenantDeviceAdminReceiver::class.java) }
-    private val faceStore by lazy { FaceIdentityStore(this, OnnxFacePipeline.CONTRACT) }
-    private val enrollment = FaceEnrollment()
+    private val faceStore by lazy { FaceIdentityStore(this, FaceBackend.current.contractId) }
+    private val enrollment = FaceEnrollment(FaceBackend.current.dimensions)
     private var capture by mutableStateOf<ManualFaceCapture?>(null)
     private var capturing by mutableStateOf(false)
     private var calibrating by mutableStateOf(false)
@@ -108,7 +108,7 @@ class MainActivity : ComponentActivity() {
                     }
                     when {
                         installed.isFailure -> language.text("تعذّر الاستيراد. تأكد من اكتمال الملفين ومطابقة البصمتين وتوفر مساحة كافية.", "Import failed. Check both files, their fingerprints and available storage.")
-                        runCatching { OnnxFacePipeline.open(assets, files).use { it.isReady } }.getOrDefault(false) ->
+                        runCatching { FaceBackend.current.open(this@MainActivity).use { it.isReady } }.getOrDefault(false) ->
                             language.text("نجح التحقق من YuNet وSFace وتشغيلهما. شغّل الكاميرا المرئية للمتابعة.", "YuNet and SFace were verified and loaded. Start the visible camera to continue.")
                         else -> language.text("تطابقت البصمتان لكن تعذّر تشغيل النموذجين على الجهاز.", "The fingerprints match, but the models could not run on this device.")
                     }
@@ -318,14 +318,15 @@ class MainActivity : ComponentActivity() {
             }
             val power = getSystemService(PowerManager::class.java)
             val keyguard = getSystemService(KeyguardManager::class.java)
-            val allowed = {
+            fun currentWindow(): GuardWindow? {
                 val status = phoneBridge.status.value
-                val now = System.currentTimeMillis()
-                phoneBridge.lastUnlockMs == lastUnlock && status.guard.schedule.timing == timing &&
-                    GuardianEligibility(power.isInteractive, keyguard.isDeviceLocked,
-                        status.code != BridgeSyncCode.STORAGE_FAILED, status.guard.protects(now),
-                        status.guard.expiry).allowsAnalysis(now)
+                return GuardWindow.current(status.guard, System.currentTimeMillis(), SystemClock.elapsedRealtime(),
+                    phoneBridge.lastUnlockMs, power.isInteractive, keyguard.isDeviceLocked,
+                    status.code != BridgeSyncCode.STORAGE_FAILED)
             }
+            val initial = currentWindow()
+            val allowed = { initial != null && initial.timing == timing && initial.unlockMs == lastUnlock &&
+                currentWindow() == initial }
             if (!allowed()) {
                 val status = phoneBridge.status.value
                 finishCalibration(when {
