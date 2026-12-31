@@ -657,6 +657,7 @@ private fun CovenantScreen(
                                 }
                             }
                         }
+                        if (BuildConfig.DEBUG) item { GuardSimulationCard() }
                     }
                     CovenantTab.PLAN -> item {
                         PlanCard(bridgeStatus, syncing, pair = { navigate(CovenantTab.SETTINGS) }, sync = {

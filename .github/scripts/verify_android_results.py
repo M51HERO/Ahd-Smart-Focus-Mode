@@ -4,6 +4,9 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 
 REQUIRED_TESTS_BY_CLASS = {
+    "io.github.m51hero.covenant.GuardSimulationCardTest": {
+        "exemptionCancelsPendingRecommendationAndResetAndReopenStartFresh",
+    },
     "io.github.m51hero.covenant.ThresholdPanelTest": {
         "manualStudyUsesOnlyLabelledProbesAndResetsForValidation",
     },
