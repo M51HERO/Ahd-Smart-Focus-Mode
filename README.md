@@ -2,7 +2,7 @@
 
 Smart Focus Mode — هاتف يحرس وحاسوب يدير المهام عبر الشبكة المحلية، دون حسابات أو خدمة سحابية للمنتج.
 
-المشروع قيد التطوير. نشر [CI #100](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/52906219188) في 2026-12-31 UTC حزمتي اختبار Android وWindows بعد نجاح الوظائف الست. يتضمن هذا البناء الاقتران عبر QR ومزامنة خطة اليوم وإقرار الهاتف. ما زال القبول على جهازين حقيقيين معلقًا. أُضيف مسار التسجيل والفحص اليدويين باستخدام YuNet للكشف وSFace للتعرّف. لا تتضمن الحزمة الأوزان. تتيح نسخة الاختبار استيراد الملفين محليًا بعد اعتماد حقوق استخدامهما لتجربة التسجيل والتحقّق والحضور داخل المعاينة. يمكن طلب حذف قالب المالك من الإعدادات وإلغاء الطلب أو تأكيده بعد 12 ساعة ثم التسجيل مجددًا. القفل التلقائي معطّل. راجع [سجل التحقق وحالة الإصدار](docs/VALIDATION_AND_RELEASE_STATUS.md).
+المشروع قيد التطوير. نشر [CI #101](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/52970771882) في 2026-12-31 UTC حزمتي اختبار Android وWindows بعد نجاح الوظائف الست. أضاف هذا البناء [محاكاة الحراسة دون قفل](docs/ANDROID_FACE_M2_STATUS.md#guard-simulation) في نسخة التطوير و[محاذاة SFace بإصدار v2](docs/ANDROID_FACE_M2_STATUS.md#sface-input). ما زال القبول على جهازين حقيقيين معلقًا. أُضيف مسار التسجيل والفحص اليدويين باستخدام YuNet للكشف وSFace للتعرّف. لا تتضمن الحزمة الأوزان. تتيح نسخة الاختبار استيراد الملفين محليًا بعد اعتماد حقوق استخدامهما لتجربة التسجيل والتحقّق والحضور داخل المعاينة. يمكن طلب حذف قالب المالك من الإعدادات وإلغاء الطلب أو تأكيده بعد 12 ساعة ثم التسجيل مجددًا. القفل التلقائي معطّل. راجع [سجل التحقق وحالة الإصدار](docs/VALIDATION_AND_RELEASE_STATUS.md).
 
 أضاف البناء #98 [اختبار كاميرا مجدولًا بإشعار وإيقاف صريح](docs/ANDROID_FACE_M2_STATUS.md#scheduled-test) يراعي الإعفاء والجدول ويعرض توصية فقط، وتحسينات للتنقل بلوحة المفاتيح وقارئ الشاشة في Windows. أضاف #99 نصّي الترخيص و[أداة معايرة العتبة](docs/FIELD_ACCEPTANCE.md#threshold-study) في نسخة Android التجريبية. فصل #100 [محرك الوجه عن قرار الحراسة](docs/ANDROID_FACE_M2_STATUS.md#guard-engine) واختبر إلغاء التوصية عند بدء الإعفاء. يبقى YuNet 2023mar وSFace 2021dec خيار التطوير المؤقت. ما زال تشغيل النموذجين وتوزيعهما بانتظار [استكمال مراجعة الحقوق](docs/FACE_MODEL_RIGHTS.md).
 
@@ -11,6 +11,7 @@ Smart Focus Mode — هاتف يحرس وحاسوب يدير المهام عبر
 - [حالة التحقق والأدلة](docs/M1_VERIFICATION.md)
 - [سجل التحقق الحالي وحالة حزم الاختبار والقبول الميداني](docs/VALIDATION_AND_RELEASE_STATUS.md)
 - [مسار الوجه على Android وحالة YuNet وSFace](docs/ANDROID_FACE_M2_STATUS.md)
+- [سجل اختيار النماذج وتتبّع مصدر الأوزان والبدائل](docs/FACE_MODEL_CANDIDATES.md)
 - [التقييم السابق لـRetinaFace/AdaFace](docs/FACE_MODEL_EVALUATION_2026-12-22.md)
 - [مواصفة التصميم](docs/DESIGN_SYSTEM.md)
 - [مواصفة البروتوكول وحالة التكامل M4](protocol/PROTOCOL_V1.md)
@@ -36,4 +37,6 @@ Smart Focus Mode — هاتف يحرس وحاسوب يدير المهام عبر
 
 ## تنزيل الحزم التجريبية
 
-من [CI #100](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/52906219188)، نزّل [Covenant-android-test](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/52906219188/artifacts/18306083535) للحصول على Covenant-android.apk وملفي SHA256SUMS وBUILD-METADATA.txt، ونزّل [Covenant-windows-test](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/52906219188/artifacts/18305134041) للحصول على Covenant-windows.zip وملفي التحقق نفسيهما. تنتهي صلاحية الحزم في 2027-03-31 UTC. تحقّق من [بصمتي الأرشيفين](docs/VALIDATION_AND_RELEASE_STATUS.md) ومطابقة بيانات الحزمتين للالتزام `da42f2b63e09f365607c2f0b0e905f1c4e248a57`. فك ZIP كاملًا ثم شغّل Covenant.exe. حزمة Android موقعة بمفتاح debug؛ كلا الملفين مخصصان للاختبار وليسا إصدارًا نهائيًا. يتطلب التنزيل الوصول إلى مستودع GitHub الخاص.
+**للاقتران الأول وفحص M0:** استخدم [حزمتَي #100](docs/M0_DEVICE_TEST.md#حزم-الاختبار-المعتمدة-لهذا-الفحص) وفق [دليل الربط](docs/FIELD_ACCEPTANCE.md#m4-first-pair). لا تخلط حزم بناءين مختلفين.
+
+**لاختبار التطوير والمحاكاة:** من [CI #101](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/52970771882)، نزّل [Covenant-android-test](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/52970771882/artifacts/18332249661) للحصول على Covenant-android.apk وملفي SHA256SUMS وBUILD-METADATA.txt، ونزّل [Covenant-windows-test](https://github.com/M51HERO/Ahd-Smart-Focus-Mode/actions/runs/52970771882/artifacts/18332249670) للحصول على Covenant-windows.zip وملفي التحقق نفسيهما. تنتهي صلاحية الحزم في 2027-03-31 UTC. تحقّق من [بصمتي الأرشيفين](docs/VALIDATION_AND_RELEASE_STATUS.md) ومطابقة بيانات الحزمتين للالتزام `790c237414360b835661790ee3b117c243345b16`. فك ZIP كاملًا ثم شغّل Covenant.exe. حزمة Android موقعة بمفتاح debug؛ كلا الملفين مخصصان للاختبار وليسا إصدارًا نهائيًا. يتطلب التنزيل الوصول إلى مستودع GitHub الخاص.
