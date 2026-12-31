@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 import xml.etree.ElementTree as ET
 
-from verify_android_results import REQUIRED_TESTS, REQUIRED_TESTS_BY_CLASS, TEST_CLASS, verify
+from verify_android_results import BRIDGE_TESTS, REQUIRED_TESTS, REQUIRED_TESTS_BY_CLASS, TEST_CLASS, verify
 
 
 class EvidenceGateTest(unittest.TestCase):
@@ -25,6 +25,20 @@ class EvidenceGateTest(unittest.TestCase):
         with TemporaryDirectory() as directory:
             self.write_report(directory)
             self.assertEqual(REQUIRED_TESTS, verify(Path(directory)))
+
+    def test_bridge_requires_its_own_passing_jvm_case(self):
+        with TemporaryDirectory() as directory:
+            self.write_report(directory)
+            with self.assertRaises(ValueError):
+                verify(Path(directory), BRIDGE_TESTS)
+            for outcome in ("failure", "error", "skipped"):
+                self.write_report(directory, BRIDGE_TESTS, outcome)
+                with self.assertRaises(ValueError):
+                    verify(Path(directory), BRIDGE_TESTS)
+            self.write_report(directory, BRIDGE_TESTS)
+            self.assertEqual({"planReceiptAndExemptionAcrossLocalMidnight"}, verify(Path(directory), BRIDGE_TESTS))
+            with self.assertRaises(ValueError):
+                verify(Path(directory))
 
     def test_absent_empty_partial_and_wrong_class_fail(self):
         with TemporaryDirectory() as directory:

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../windows/BridgeCore/Covenant.Bridge.Core.csproj" />
+    <Compile Include="../../windows/TaskStore.cs" Link="TaskStore.cs" />
+    <Compile Include="../../windows/TaskStore.BridgeInbound.cs" Link="TaskStore.BridgeInbound.cs" />
+    <Compile Include="../../windows/TaskStoreBridgeRequestProcessor.cs" Link="TaskStoreBridgeRequestProcessor.cs" />
+    <Compile Include="../../windows/BridgeReplayStateStore.cs" Link="BridgeReplayStateStore.cs" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
+  </ItemGroup>
+</Project>

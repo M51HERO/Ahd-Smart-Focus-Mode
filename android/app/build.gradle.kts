@@ -44,6 +44,17 @@ android {
 
 kotlin { jvmToolchain(17) }
 
+if (providers.gradleProperty("bridgeInterop").orNull == "true") {
+    val peer = rootProject.file("../protocol/BridgePeer/bin/Release/net10.0/BridgePeer.dll")
+    android.sourceSets.getByName("testDebug").kotlin.directories.add("src/bridgeTest/java")
+    tasks.withType<Test>().matching { it.name == "testDebugUnitTest" }.configureEach {
+        inputs.dir(peer.parentFile).withPathSensitivity(PathSensitivity.RELATIVE)
+        outputs.upToDateWhen { false }
+        outputs.doNotCacheIf("Run the live JVM and .NET exchange") { true }
+        environment("AHD_BRIDGE_PEER", peer.absolutePath)
+    }
+}
+
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.activity:activity-compose:1.12.4")

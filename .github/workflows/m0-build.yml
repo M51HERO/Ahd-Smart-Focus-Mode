@@ -142,8 +142,16 @@ jobs:
               if any(name.lower().endswith('.onnx') or name.lower().startswith('assets/face/') for name in apk.namelist()):
                   raise SystemExit('Unexpected face model assets in test APK')
           PY
-      - name: Run Android protocol JVM unit tests
-        run: gradle --no-daemon -p android :app:testDebugUnitTest
+      - name: Set up .NET 10 for the Windows bridge peer
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build the Windows bridge peer for offline exchange
+        run: dotnet build protocol/BridgePeer/BridgePeer.csproj --configuration Release
+      - name: Run Android JVM tests including the Windows bridge exchange
+        run: gradle --no-daemon -p android -PbridgeInterop=true :app:testDebugUnitTest
+      - name: Require a passing cross-runtime exchange report
+        run: python3 .github/scripts/verify_android_results.py --bridge
       - name: Upload Android protocol JVM test evidence
         if: ${{ !cancelled() && !inputs.validation_only }}
         uses: actions/upload-artifact@v7
