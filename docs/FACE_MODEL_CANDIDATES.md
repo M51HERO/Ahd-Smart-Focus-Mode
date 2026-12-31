@@ -66,6 +66,28 @@
 
 هذه مراجعة لوثائق النشر فقط؛ لم تُستورد هذه الأوزان إلى التطبيق ولم تُختبر أو تُعتمد.
 
+<a id="commercial-review"></a>
+### مراجعة التوزيع بالتوازي مع اختبار الربط — 31 ديسمبر 2026
+
+**النتيجة:** لا بديل معتمد للتوزيع بعد. لم تحسم المناقشات [329](https://github.com/opencv/opencv_zoo/issues/329) و[331](https://github.com/opencv/opencv_zoo/issues/331) و[332](https://github.com/opencv/opencv_zoo/issues/332) مصدر الملفين وإذن استخدامهما. راجعنا بطاقات الناشرين والفهارس فقط في هذه الجولة، من دون تنزيل الأوزان أو تشغيلها أو التواصل مع المورّدين.
+
+| المسار | ماذا أثبت الناشر؟ | القرار في العهد |
+|---|---|---|
+| كشف ثم تحديد المعالم | يوفّر [SCRFD من jeandudey](https://huggingface.co/jeandudey/scrfd-500m-bn/tree/1bd90c42698478600241e0ca9fff64442082077c) صناديق دون معالم. يتوقّع [Intel landmarks-regression-retail-0009](https://github.com/openvinotoolkit/open_model_zoo/blob/27a654e312e7aa89ad72648784753d522e3a0a4e/models/intel/landmarks-regression-retail-0009/README.md) قصّة محكمة BGR بقياس 48×48 ويعيد النقاط الخمس. يذكر [البيان](https://github.com/openvinotoolkit/open_model_zoo/blob/27a654e312e7aa89ad72648784753d522e3a0a4e/models/intel/landmarks-regression-retail-0009/model.yml) بيانات داخلية وبصمات ملفّي XML وBIN ويحيل إلى [Apache-2.0](https://github.com/openvinotoolkit/open_model_zoo/blob/27a654e312e7aa89ad72648784753d522e3a0a4e/LICENSE). | أولوية البحث المفتوح للكشف. يلزم توثيق حقوق البيانات الداخلية وتوافق القصّ والإحداثيات وتصدير OpenVINO إلى مسار الهاتف. لا يكفي ملف BIN وحده، ولا يعالج هذا التعرّف على المالك. |
+| كاشف NXP بنقاط خمس | تنسب [بطاقة NXP](https://huggingface.co/nxp/scrfd-500m-imx/blob/0dc6bbdc076e0af9458ed4a688a13a5052dfb47f/README.md) الترخيص MIT صراحةً إلى أوزان أعادت تدريبها على WIDER FACE، لا إلى الشفرة فقط. | يبقى سؤال بيانات التدريب. نسخة Vela أدناه مخصّصة لـ i.MX93 وليست ملف ONNX للهاتف. |
+| تعرّف خفيف | يضع [Sabi](https://huggingface.co/sabi-vision/face-embedding/tree/ca95a356b854dd361185f80f10bdb4ef84d81132) وسم Apache-2.0 دون ربط ملف MobileFaceNet بسجل تدريب كافٍ. أما [Face100K-Edge](https://huggingface.co/sraivante/Face100K-Edge/blob/9afcc7a10e536f29e9eebc7d1a0cd9bd85d039af/README.md) فتدرّب لتصنيف عائلي مغلق، واستخدم DigiFace-1M ضمن الأمثلة السلبية. | نعلّق الأول ونستبعد الثاني من المسار التجاري في غياب إذن مستقل: يشمل [اتفاق DigiFace، 2.1 و5.5](https://github.com/microsoft/DigiFace1M/blob/1d173f305de9afefafb8589ce8e726ec685863e5/LICENSE) النماذج المدرّبة ضمن النتائج المقيّدة، فلا نعتمد على وسم المستودع وحده. |
+| حزمة مدفوعة للكشف والتعرّف | يدرج [دليل Luxand](https://www.luxand.com/facesdk/documentation/redistributables.php) مكتبة Android ضمن ملفات إعادة التوزيع. يضع [اتفاق الترخيص](https://www.luxand.com/download/Luxand_FaceSDK_License_Agreement.pdf#page=4) شروطًا تتعلق بالتطبيق الواحد ونوع الترخيص والرسوم وضرورة المكتبة لتشغيل التطبيق. | نحتاج توضيحًا مكتوبًا لانطباق شرط الضرورة مع إمكان تشغيل المهام دون الوجه، ولحق التوزيع المدفوع ومصدر التدريب والتفعيل دون شبكة أو قياس استخدام. ليست إذنًا لتوزيع أوزان منفصلة. لا شراء أو مراسلة دون موافقة. |
+
+**استبعاد التكرار:** تتطابق بصمة [LibreFaceRec للكشف](https://huggingface.co/LibreYOLO/librefacerec-det/tree/eb70d4437e23eb3662f26700288a3c544778ce3c) وحجمه مع YuNet المختار، وبصمة [LibreFaceRec للتعرّف](https://huggingface.co/LibreYOLO/librefacerec-l/tree/e8b0e91bf2931579177b9821171d35a759579df6) وحجمه مع [AuraFace](https://huggingface.co/fal/AuraFace-v1/tree/af6d057c9b0ec4071d4c49c80e3539258798b609). لا يُعدّ تغيير اسم الملف مصدر تدريب مستقلًا.
+
+| الملف عند المراجعة المثبّتة أعلاه | البايتات | SHA-256 من بيانات Git LFS، لا من تشغيل أو تنزيل |
+|---|---:|---|
+| NXP i.MX93 · `scrfd_500m_256x256_uint8_vela.tflite` | 669872 | `c45eb3feeb3596329fca8f7fcb072073d08938ad8c0792c256daf67a0598d1eb` |
+| Sabi · `tflite/face_embedding_mobilefacenet.tflite` | 5233552 | `be4bc7cfc53f7bc336d0f28b1ab92535f618c913a422b683210750f6b5354854` |
+| Face100K-Edge · `model.onnx` | 393030 | `2659fa806fbd57371a995c1e67c65f62b48ad782a8394d002b7431153a20281c` |
+| `librefacerec-det.onnx` | 232589 | `8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4` |
+| `librefacerec-l.onnx` و`glintr100.onnx` | 260694151 | `a7933ea5330113b01c9b60351d8f4c33003f145d8470ac5f0e52ee2effe25c60` |
+
 ## مرجع الملفات المفحوصة
 
 بصمات Metrika وFaceDetector من بيانات النشر فقط. طابقت بصمات TinyFaceMatch وFaceX Nano ونسختَي SCRFD المحسوبة في الذاكرة بصمات النشر. لم تُشغّل النماذج. لا تشمل النتيجة إصدارات أو نسخًا غير المذكورة.
